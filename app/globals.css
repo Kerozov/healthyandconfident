@@ -257,7 +257,38 @@ body {
   background-color: inherit;
 }
 
+/*
+ * Black Friday button in the menu: a coral ring that breathes out, and a
+ * streak of light that crosses the pill every few seconds.
+ */
+@keyframes bf-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(242 120 75 / 0.55);
+  }
+  60% {
+    box-shadow: 0 0 0 7px rgb(242 120 75 / 0);
+  }
+}
+.animate-bf-glow {
+  animation: bf-glow 2.2s ease-out infinite;
+}
+@keyframes bf-shine {
+  0%,
+  65% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-20deg);
+  }
+}
+.animate-bf-shine {
+  animation: bf-shine 3.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .animate-bf-glow,
+  .animate-bf-shine,
   .animate-bf-bar-drop,
   .animate-fade-up,
   .animate-draw-line,

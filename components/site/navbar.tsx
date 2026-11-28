@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X, Leaf, ChevronDown, ClipboardList } from "lucide-react";
+import { Menu, X, Leaf, ChevronDown, ClipboardList, BadgePercent } from "lucide-react";
 import { localeSwitchHref, type Locale } from "@/i18n/config";
 import type { NavItem } from "@/i18n/types";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -27,16 +27,63 @@ function closeParentDetails(event: { currentTarget: HTMLElement }) {
   event.currentTarget.closest("details")?.removeAttribute("open");
 }
 
+/**
+ * Black pill to the offers, the one dark thing on the cream header: a coral
+ * dot that pulses, a glow ring and a light sweep every few seconds
+ * (`animate-bf-glow` / `animate-bf-shine` in globals.css).
+ */
+function BlackFridayNavLink({
+  href,
+  label,
+  current,
+  onClick,
+  className,
+  iconClassName,
+}: {
+  href: string;
+  label: string;
+  current: boolean;
+  onClick?: () => void;
+  className?: string;
+  iconClassName?: string;
+}) {
+  return (
+    <Link
+      href={href}
+      onClick={onClick}
+      aria-current={current ? "page" : undefined}
+      className={cn(
+        "animate-bf-glow relative isolate inline-flex shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full border border-coral-500/70 bg-black font-bold uppercase tracking-wide text-white transition-colors hover:bg-forest-900",
+        className,
+      )}
+    >
+      <span
+        className="animate-bf-shine pointer-events-none absolute inset-y-0 left-0 -z-10 w-1/2 bg-gradient-to-r from-transparent via-white/35 to-transparent"
+        aria-hidden
+      />
+      <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-coral-400 opacity-80 motion-reduce:animate-none" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-coral-500" />
+      </span>
+      {label}
+      <BadgePercent className={cn("h-4 w-4 shrink-0 text-gold-400", iconClassName)} aria-hidden />
+    </Link>
+  );
+}
+
 export function Navbar({
   locale,
   items,
   cta,
+  blackFriday,
   className,
   spacerClassName,
 }: {
   locale: Locale;
   items: NavItem[];
   cta: string;
+  /** Link to the offers while the campaign runs; the menu then shows the Black Friday button. */
+  blackFriday?: { href: string } | null;
   className?: string;
   spacerClassName?: string;
 }) {
@@ -64,6 +111,8 @@ export function Navbar({
   const switchHref = localeSwitchHref(pathname, other);
   const freeMenuLabel = locale === "bg" ? "Безплатно меню" : "Free menu";
   const shortCta = locale === "bg" ? "Програми" : "Programs";
+  const blackFridayLabel = locale === "bg" ? "Черен петък" : "Black Friday";
+  const onBlackFridayPage = Boolean(blackFriday && pathname === blackFriday.href);
 
   return (
     <>
@@ -164,6 +213,14 @@ export function Navbar({
           </nav>
 
           <div className="hidden shrink-0 items-center justify-end gap-1.5 sm:gap-2 lg:flex">
+            {blackFriday ? (
+              <BlackFridayNavLink
+                href={blackFriday.href}
+                label={blackFridayLabel}
+                current={onBlackFridayPage}
+                className="h-9 px-3.5 text-xs xl:text-[13px]"
+              />
+            ) : null}
             <Link
               href={switchHref}
               className="rounded-full border border-forest-200 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-700 transition-colors hover:border-forest-300 hover:bg-cream-2 sm:px-2.5 sm:text-[11px]"
@@ -189,20 +246,42 @@ export function Navbar({
             </Button>
           </div>
 
-          <button
-            type="button"
-            className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center justify-self-end rounded-lg text-slate-800 hover:bg-forest-50 lg:hidden"
-            onClick={() => setOpen((v) => !v)}
-            aria-label="Menu"
-            aria-expanded={open}
-          >
-            {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5 justify-self-end sm:gap-2 lg:hidden">
+            {blackFriday ? (
+              <BlackFridayNavLink
+                href={blackFriday.href}
+                label={blackFridayLabel}
+                current={onBlackFridayPage}
+                onClick={() => setOpen(false)}
+                className="h-8 px-2.5 text-[11px] sm:h-9 sm:px-3.5 sm:text-xs"
+                // The narrowest phones need the room for the name next to the logo.
+                iconClassName="hidden min-[360px]:block"
+              />
+            ) : null}
+            <button
+              type="button"
+              className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-800 hover:bg-forest-50"
+              onClick={() => setOpen((v) => !v)}
+              aria-label="Menu"
+              aria-expanded={open}
+            >
+              {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+            </button>
+          </div>
         </Container>
 
         {open && (
           <div className="max-h-[min(85vh,32rem)] overflow-y-auto border-t border-forest-100 bg-cream lg:hidden">
             <Container className="flex flex-col gap-0.5 py-3 pb-5">
+              {blackFriday ? (
+                <BlackFridayNavLink
+                  href={blackFriday.href}
+                  label={blackFridayLabel}
+                  current={onBlackFridayPage}
+                  onClick={() => setOpen(false)}
+                  className="mb-1.5 w-full justify-center rounded-xl px-3 py-3.5 text-base"
+                />
+              ) : null}
               {items.map((item) =>
                 item.href === "#free-menu" ? (
                   <OpenMenuNavAnchor
