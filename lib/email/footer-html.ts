@@ -121,9 +121,10 @@ function footerLinks(locale: Locale, unsubscribeHref: string | null, preferences
   const preferencesLabel = locale === "en" ? "Update preferences" : "Настройки";
 
   const links: string[] = [];
-  if (unsubscribeHref?.trim() && isSafeHref(unsubscribeHref)) {
+  const href = unsubscribeHref?.trim();
+  if (href && (href === "{{unsubscribe_url}}" || isSafeHref(href))) {
     links.push(
-      `<a href="${escapeHtml(unsubscribeHref.trim())}" style="color:${COLORS.textPrimary};font-size:12px;text-decoration:underline">${unsubscribeLabel}</a>`,
+      `<a href="${escapeHtml(href)}" style="color:${COLORS.textPrimary};font-size:12px;text-decoration:underline">${unsubscribeLabel}</a>`,
     );
   }
   if (preferencesUrl?.trim() && isSafeHref(preferencesUrl)) {
