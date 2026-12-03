@@ -11,17 +11,57 @@ import {
   parseTagList,
 } from "@/components/admin/segment-checklist";
 import { addSubscriber } from "@/app/(admin)/admin/actions";
+import { getImportFactLabels } from "@/app/(admin)/admin/import-actions";
 import { Field, Input, Select, Card } from "@/components/admin/fields";
 import {
+  ImportColumnMapper,
+  type ImportFactLabelOption,
+} from "@/components/admin/import-column-mapper";
+import {
   downloadImportTemplate,
-  parseSubscriberFile,
+  importHeaderKey,
+  parseImportSheet,
+  readSubscriberFile,
+  suggestImportMapping,
   MAILERLITE_SEGMENT_GROUP,
-  type ImportNewSegment,
-  type ImportSegmentUsage,
-  type ImportSubscriberRow,
-  type ParsedImport,
+  type ColumnChoice,
+  type ColumnTarget,
+  type ImportSheet,
 } from "@/lib/admin/import-subscribers";
 import { cn, chunkArray } from "@/lib/utils";
+
+/** Column choices made by hand, by header — offered again for the next file. */
+const COLUMN_MEMORY_KEY = "admin-import-columns-v1";
+
+function loadColumnMemory(): Record<string, unknown> {
+  try {
+    const raw = window.localStorage.getItem(COLUMN_MEMORY_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveColumnMemory(sheet: ImportSheet, choices: ColumnChoice[]) {
+  try {
+    const memory = loadColumnMemory();
+    let changed = false;
+    sheet.columns.forEach((column, i) => {
+      const choice = choices[i];
+      if (choice?.reason !== "user") return;
+      const target: ColumnTarget =
+        choice.target.kind === "fact"
+          ? { kind: "fact", label: choice.target.label.trim() || column.header }
+          : choice.target;
+      memory[importHeaderKey(column.header)] = target;
+      changed = true;
+    });
+    if (changed) window.localStorage.setItem(COLUMN_MEMORY_KEY, JSON.stringify(memory));
+  } catch {
+    // Only a convenience: the next file simply starts from the suggestions.
+  }
+}
 
 /** Adding one person by hand, and importing a spreadsheet. */
 export function SubscriberAddImport({
@@ -50,22 +90,42 @@ export function SubscriberAddImport({
   });
 
   const [importSegments, setImportSegments] = useState<string[]>([]);
-  const [importPreview, setImportPreview] = useState<ImportSubscriberRow[] | null>(
-    null,
-  );
-  const [importSkipped, setImportSkipped] = useState<
-    { line: number; reason: string }[]
-  >([]);
-  const [importSegmentUsage, setImportSegmentUsage] = useState<ImportSegmentUsage[]>([]);
-  const [importNewSegments, setImportNewSegments] = useState<ImportNewSegment[]>([]);
+  const [importSheet, setImportSheet] = useState<{
+    sheet: ImportSheet;
+    fileName: string;
+    /** New file, new mapper state. */
+    key: number;
+  } | null>(null);
+  const [columnChoices, setColumnChoices] = useState<ColumnChoice[]>([]);
+  const [suggestedChoices, setSuggestedChoices] = useState<ColumnChoice[]>([]);
+  const [factLabels, setFactLabels] = useState<ImportFactLabelOption[] | null>(null);
   const [importTriggerAutomations, setImportTriggerAutomations] = useState(false);
-  const [importFacts, setImportFacts] = useState<ParsedImport["facts"]>([]);
   const [importNote, setImportNote] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importProgress, setImportProgress] = useState<{
     done: number;
     total: number;
   } | null>(null);
+
+  // Re-read on every change of a column or of the default groups.
+  const parsed = useMemo(
+    () =>
+      importSheet
+        ? parseImportSheet(importSheet.sheet, columnChoices, segments, importSegments)
+        : null,
+    [importSheet, columnChoices, segments, importSegments],
+  );
+  const importPreview = parsed?.rows ?? null;
+  const importSkipped = parsed?.skipped ?? [];
+  const importSegmentUsage = parsed?.segments ?? [];
+  const importNewSegments = parsed?.newSegments ?? [];
+  const importFacts = parsed?.facts ?? [];
+  const emptyNote =
+    importSheet && parsed && parsed.rows.length === 0
+      ? importSheet.sheet.rows.length === 0
+        ? "Файлът е празен."
+        : "Няма нито един ред с имейл. Провери в коя колона са имейлите."
+      : null;
 
   const segmentKeySet = useMemo(
     () => new Set(assignableSegments(segments).map((s) => s.key)),
@@ -106,31 +166,40 @@ export function SubscriberAddImport({
     });
   }
 
+  async function loadFactLabels(): Promise<ImportFactLabelOption[]> {
+    if (factLabels) return factLabels;
+    let labels: ImportFactLabelOption[] = [];
+    try {
+      const res = await getImportFactLabels();
+      if (res.ok) labels = res.labels;
+    } catch {
+      // Without them every unknown column is offered as a new field.
+    }
+    setFactLabels(labels);
+    return labels;
+  }
+
   async function handleImportFile(file: File | null) {
     setImportNote(null);
-    setImportPreview(null);
-    setImportSkipped([]);
-    setImportSegmentUsage([]);
-    setImportNewSegments([]);
-    setImportFacts([]);
+    setImportSheet(null);
+    setColumnChoices([]);
+    setSuggestedChoices([]);
     if (!file) return;
 
     try {
-      const parsed = await parseSubscriberFile(file, segments, importSegments);
-      setImportPreview(parsed.rows);
-      setImportSkipped(parsed.skipped);
-      setImportSegmentUsage(parsed.segments);
-      setImportNewSegments(parsed.newSegments);
-      setImportFacts(parsed.facts);
-      if (parsed.rows.length === 0) {
-        setImportNote(
-          parsed.skipped.length
-            ? "No valid rows found. Check the file format."
-            : "The file is empty.",
-        );
-      }
+      const [sheet, labels] = await Promise.all([
+        readSubscriberFile(file),
+        loadFactLabels(),
+      ]);
+      const suggested = suggestImportMapping(sheet, {
+        factLabels: labels.map((l) => l.label),
+        remembered: loadColumnMemory(),
+      });
+      setSuggestedChoices(suggested);
+      setColumnChoices(suggested);
+      setImportSheet({ sheet, fileName: file.name, key: Date.now() });
     } catch (err) {
-      setImportNote(err instanceof Error ? err.message : "Could not read file.");
+      setImportNote(err instanceof Error ? err.message : "Файлът не може да се прочете.");
     }
   }
 
@@ -146,6 +215,7 @@ export function SubscriberAddImport({
 
     const rows = importPreview;
     const batches = chunkArray(rows, IMPORT_CLIENT_BATCH);
+    if (importSheet) saveColumnMemory(importSheet.sheet, columnChoices);
 
     setImportNote(null);
     setImporting(true);
@@ -232,11 +302,9 @@ export function SubscriberAddImport({
             ? " Автоматизациите са пуснати."
             : " Автоматизациите не са пуснати."),
       );
-      setImportPreview(null);
-      setImportSkipped([]);
-      setImportSegmentUsage([]);
-      setImportNewSegments([]);
-      setImportFacts([]);
+      setImportSheet(null);
+      setColumnChoices([]);
+      setSuggestedChoices([]);
       router.refresh();
     } catch (err) {
       setImportNote(
@@ -372,6 +440,13 @@ export function SubscriberAddImport({
           Големи файлове минават на части - няма ограничение за размера.
         </p>
         <p className="mb-4 text-sm text-ink-soft">
+          <strong>Колоните:</strong> след като избереш файл, виждаш всяка колона и къде
+          отива. Колона, която не е позната, по подразбиране става ново поле в
+          „Информация за човека“. Можеш да я свържеш с поле, което вече имаш, или да не я
+          внасяш. Ако файлът има заглавие над колоните, то се прескача. Изборът ти за
+          дадена колона се помни за следващия файл на този компютър.
+        </p>
+        <p className="mb-4 text-sm text-ink-soft">
           <strong>MailerLite експорт</strong> (CSV с табулации) се приема директно: всяка
           група от колоната <strong>Groups</strong> (разделени с „;“ или със запетая) се
           слага на човека - съществуващата, ако името съвпада, иначе се създава нова в
@@ -487,6 +562,20 @@ export function SubscriberAddImport({
           </div>
         )}
 
+        {importSheet && !importProgress && (
+          <ImportColumnMapper
+            key={importSheet.key}
+            sheet={importSheet.sheet}
+            choices={columnChoices}
+            suggested={suggestedChoices}
+            factLabels={factLabels ?? []}
+            disabled={pending || importing}
+            onChange={setColumnChoices}
+          />
+        )}
+        {emptyNote && !importProgress && (
+          <p className="mt-3 text-sm text-coral-600">{emptyNote}</p>
+        )}
         {importPreview && importPreview.length > 0 && !importProgress && (
           <p className="mt-3 text-sm text-forest-600">
             Ready: {importPreview.length} subscriber

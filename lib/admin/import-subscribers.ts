@@ -31,6 +31,102 @@ export const MAILERLITE_SEGMENT_GROUP = "MailerLite";
 /** A column the subscriber has no field for — stored in `subscriber_facts`. */
 export type ImportFact = { label: string; value: string };
 
+/** What a column can fill on the subscriber (or, for the last three, a fixed fact). */
+export type ImportFieldKey =
+  | "email"
+  | "name"
+  | "first_name"
+  | "last_name"
+  | "phone"
+  | "facebook_url"
+  | "locale"
+  | "status"
+  | "tags"
+  | "groups"
+  | "source"
+  | "notes"
+  | "consent"
+  | "created_at"
+  | "country"
+  | "location"
+  | "total_spent";
+
+/** The fields a column can be mapped to, in the order the picker shows them. */
+export const IMPORT_FIELDS: { key: ImportFieldKey; label: string }[] = [
+  { key: "email", label: "Имейл" },
+  { key: "name", label: "Име и фамилия (цялото име)" },
+  { key: "first_name", label: "Име" },
+  { key: "last_name", label: "Фамилия" },
+  { key: "phone", label: "Телефон" },
+  { key: "facebook_url", label: "Facebook профил" },
+  { key: "locale", label: "Език (bg / en)" },
+  { key: "status", label: "Статус (абониран / отписан)" },
+  { key: "tags", label: "Групи (сегменти)" },
+  { key: "groups", label: "Групи от MailerLite" },
+  { key: "source", label: "Източник" },
+  { key: "notes", label: "Бележки" },
+  { key: "consent", label: "Съгласие" },
+  { key: "created_at", label: "Дата на записване" },
+  { key: "country", label: "Държава" },
+  { key: "location", label: "Държава по IP (MailerLite)" },
+  { key: "total_spent", label: "Похарчена сума" },
+];
+
+const IMPORT_FIELD_KEYS = new Set<string>(IMPORT_FIELDS.map((f) => f.key));
+
+/**
+ * Where one column of the file goes: a field of the subscriber, a line under
+ * „Информация за човека“ (an existing label or a new one), or nowhere.
+ */
+export type ColumnTarget =
+  | { kind: "field"; field: ImportFieldKey }
+  | { kind: "fact"; label: string }
+  | { kind: "ignore" };
+
+/** Why a column got its target — drives the badge next to it. */
+export type ColumnChoiceReason =
+  /** A header the importer knows (Email, Телефон, Groups…). */
+  | "known"
+  /** Export statistics and ids (Opens, Clicks, ID…). */
+  | "system"
+  /** The header is unknown, but the cells are e-mails / full names. */
+  | "content"
+  /** Same name as a line that is already under „Информация за човека“. */
+  | "existing"
+  /** Nothing matched: a new line under „Информация за човека“. */
+  | "new"
+  /** What was chosen for this header on an earlier import. */
+  | "remembered"
+  /** Changed by hand in the preview. */
+  | "user";
+
+export type ColumnChoice = { target: ColumnTarget; reason: ColumnChoiceReason };
+
+export type ImportColumn = {
+  /** Position in the file (0 = column A). */
+  index: number;
+  /** As written in the file; „Колона C“ when the cell is empty. */
+  header: string;
+  /** Rows with a value in this column. */
+  filled: number;
+  /** Values that look like e-mail addresses. */
+  emails: number;
+  /** Values of two or more words („Мария Иванова“). */
+  multiWord: number;
+  /** A few distinct values for the preview. */
+  samples: string[];
+};
+
+/** A spreadsheet read as is, before any column is mapped. */
+export type ImportSheet = {
+  columns: ImportColumn[];
+  rows: { line: number; cells: string[] }[];
+  /** Line of the header row in the file; 0 when the file starts with data. */
+  headerLine: number;
+  /** Text above the header row („Vessie event 1 december“) — not imported. */
+  title?: string;
+};
+
 export type ImportSubscriberRow = {
   email: string;
   name?: string;
@@ -97,15 +193,28 @@ function normalizeHeader(key: string): string {
   return stripFormulaGuard(key.trim()).toLowerCase().replace(/\s+/g, "_");
 }
 
-const HEADER_ALIASES: Record<string, string> = {
+const HEADER_ALIASES: Record<string, ImportFieldKey> = {
   email: "email",
   e_mail: "email",
+  "e-mail": "email",
   email_address: "email",
+  "e-mail_address": "email",
   mail: "email",
   subscriber: "email",
   абонат: "email",
+  имейл: "email",
+  имейл_адрес: "email",
+  "и-мейл": "email",
+  мейл: "email",
+  "ел._поща": "email",
+  електронна_поща: "email",
   name: "name",
   ime: "name",
+  full_name: "name",
+  fullname: "name",
+  име_и_фамилия: "name",
+  цяло_име: "name",
+  имена: "name",
   first_name: "first_name",
   firstname: "first_name",
   fname: "first_name",
@@ -113,13 +222,21 @@ const HEADER_ALIASES: Record<string, string> = {
   last_name: "last_name",
   lastname: "last_name",
   lname: "last_name",
+  surname: "last_name",
   фамилия: "last_name",
   phone: "phone",
+  phone_number: "phone",
   tel: "phone",
   telephone: "phone",
   mobile: "phone",
+  gsm: "phone",
   телефон: "phone",
+  тел: "phone",
+  телефонен_номер: "phone",
+  мобилен: "phone",
+  мобилен_телефон: "phone",
   facebook: "facebook_url",
+  фейсбук: "facebook_url",
   facebook_url: "facebook_url",
   facebook_profile: "facebook_url",
   locale: "locale",
@@ -154,7 +271,6 @@ const HEADER_ALIASES: Record<string, string> = {
   created: "created_at",
   subscribed: "created_at",
   subscribed_at: "created_at",
-  updated_at: "updated_at",
 };
 
 /** Export statistics and system columns — nothing worth keeping on the subscriber. */
@@ -178,34 +294,67 @@ const IGNORED_COLUMNS = new Set([
 ]);
 
 type MappedRow = {
-  fields: Record<string, string>;
-  /** Columns the app has no field for (MailerLite custom fields) — kept in notes. */
-  extras: { label: string; value: string }[];
+  fields: Partial<Record<ImportFieldKey, string>>;
+  /**
+   * Columns stored under „Информация за човека“. `header` is the column as
+   * written, `label` the line it goes to.
+   */
+  extras: { header: string; label: string; value: string }[];
 };
 
-function mapRow(raw: Record<string, unknown>): MappedRow {
-  const fields: Record<string, string> = {};
-  const extras: MappedRow["extras"] = [];
-  for (const [key, value] of Object.entries(raw)) {
-    const normalized = normalizeHeader(key);
-    const next = stripFormulaGuard(
-      String(value ?? "").replace(/\s+/g, " ").trim(),
-    );
-    if (!next || IGNORED_COLUMNS.has(normalized)) continue;
+function cleanCell(value: unknown): string {
+  return stripFormulaGuard(String(value ?? "").replace(/\s+/g, " ").trim());
+}
 
-    const field = HEADER_ALIASES[normalized];
-    if (!field) {
-      extras.push({ label: stripFormulaGuard(key.trim()), value: next });
-      continue;
-    }
-    if (fields[field]) continue;
-    fields[field] = next;
+/** The header as the alias table spells it; a trailing „*“, „:“ or „?“ is dropped. */
+function headerKeys(header: string): string[] {
+  const exact = normalizeHeader(header);
+  const bare = normalizeHeader(header.replace(/[\s*:?!.]+$/u, ""));
+  return bare && bare !== exact ? [exact, bare] : [exact];
+}
+
+function knownField(header: string): ImportFieldKey | undefined {
+  for (const key of headerKeys(header)) {
+    const field = HEADER_ALIASES[key];
+    if (field) return field;
   }
+  return undefined;
+}
+
+function isSystemColumn(header: string): boolean {
+  return headerKeys(header).some((key) => IGNORED_COLUMNS.has(key));
+}
+
+/** One row of the file through the chosen column targets. */
+function mapCells(
+  cells: string[],
+  columns: ImportColumn[],
+  choices: ColumnChoice[],
+): MappedRow {
+  const fields: MappedRow["fields"] = {};
+  const extras: MappedRow["extras"] = [];
+  columns.forEach((column, i) => {
+    const target = choices[i]?.target;
+    const value = cleanCell(cells[column.index]);
+    if (!value || !target || target.kind === "ignore") return;
+    if (target.kind === "field") {
+      // Two columns for one field: the first one with a value wins.
+      if (!fields[target.field]) fields[target.field] = value;
+      return;
+    }
+    const header = stripFormulaGuard(column.header.trim());
+    extras.push({ header, label: target.label.trim() || header, value });
+  });
   return { fields, extras };
 }
 
 function normalizeLabel(value: string): string {
   return value.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+/** Remembered choices are keyed by this, so „Телефон:“ and „телефон“ are one header. */
+export function importHeaderKey(header: string): string {
+  return normalizeLabel(stripFormulaGuard(header).replace(/[\s*:?!.]+$/u, ""));
 }
 
 function segmentSlug(value: string): string {
@@ -398,7 +547,7 @@ function legacyNoteParts({ fields, extras }: MappedRow): string[] {
   return [
     fields.location,
     fields.country,
-    ...extras.map((extra) => `${extra.label}: ${extra.value}`),
+    ...extras.map((extra) => `${extra.header}: ${extra.value}`),
   ]
     .map((part) => part?.trim() ?? "")
     .filter(Boolean);
@@ -491,8 +640,9 @@ function composeFacts(
     facts.push({ label: mailerLite ? "Похарчено в MailerLite" : "Похарчено", value: spent });
   }
 
+  // The label was settled with the column mapping (see `suggestImportMapping`).
   for (const extra of extras) {
-    facts.push({ label: factLabel(extra.label, mailerLite), value: extra.value });
+    facts.push({ label: extra.label, value: extra.value });
   }
   if (invalidPhone) facts.push({ label: "Неразпознат номер", value: invalidPhone });
 
@@ -516,7 +666,7 @@ function composeFacts(
  * IP location says — then the location, then Bulgarian.
  */
 function resolveImportLocale(
-  row: Record<string, string>,
+  row: MappedRow["fields"],
   groupLabels: string[],
 ): { locale: Locale; explicit: boolean } {
   const explicit = parseLocale(row.locale ?? "") ?? localeFromGroups(groupLabels);
@@ -531,7 +681,7 @@ function resolveImportLocale(
   };
 }
 
-function composeName(row: Record<string, string>): string | undefined {
+function composeName(row: MappedRow["fields"]): string | undefined {
   const direct = row.name?.trim();
   if (direct) return direct;
   const full = [row.first_name, row.last_name]
@@ -541,10 +691,135 @@ function composeName(row: Record<string, string>): string | undefined {
   return full || undefined;
 }
 
+/** MailerLite names the e-mail column „Subscriber“ and has a „Groups“ column. */
+function isMailerLiteSheet(sheet: ImportSheet): boolean {
+  return sheet.columns.some((column) =>
+    headerKeys(column.header).some((key) => key === "subscriber" || key === "groups"),
+  );
+}
+
+/** A target read back from storage — anything else is dropped. */
+export function isColumnTarget(value: unknown): value is ColumnTarget {
+  if (!value || typeof value !== "object") return false;
+  const target = value as Record<string, unknown>;
+  if (target.kind === "ignore") return true;
+  if (target.kind === "field") {
+    return typeof target.field === "string" && IMPORT_FIELD_KEYS.has(target.field);
+  }
+  if (target.kind === "fact") {
+    return typeof target.label === "string" && target.label.trim().length > 0;
+  }
+  return false;
+}
+
+export type SuggestMappingOptions = {
+  /** Lines already under „Информация за човека“ — a column of the same name goes there. */
+  factLabels?: string[];
+  /** Choices from earlier imports, by `importHeaderKey`. */
+  remembered?: Record<string, unknown>;
+};
+
+/** Headers that say „name“ without saying first or full. */
+const BARE_NAME_HEADERS = new Set(["име", "ime"]);
+
+/**
+ * The starting target for every column: what was chosen for that header last
+ * time, a known header, a line that already exists under „Информация за
+ * човека“, and otherwise a new line named after the column. A column nobody
+ * named „email“ but full of e-mails becomes the e-mail.
+ */
+export function suggestImportMapping(
+  sheet: ImportSheet,
+  { factLabels = [], remembered = {} }: SuggestMappingOptions = {},
+): ColumnChoice[] {
+  const mailerLite = isMailerLiteSheet(sheet);
+  const existing = new Map<string, string>();
+  for (const label of factLabels) {
+    const key = importHeaderKey(label);
+    if (key && !existing.has(key)) existing.set(key, label);
+  }
+
+  const choices = sheet.columns.map((column): ColumnChoice => {
+    const memory = remembered[importHeaderKey(column.header)];
+    if (isColumnTarget(memory)) return { target: memory, reason: "remembered" };
+    if (isSystemColumn(column.header)) return { target: { kind: "ignore" }, reason: "system" };
+
+    const field = knownField(column.header);
+    if (field) return { target: { kind: "field", field }, reason: "known" };
+
+    const label = factLabel(stripFormulaGuard(column.header.trim()), mailerLite) || column.header;
+    const same = existing.get(importHeaderKey(label));
+    if (same) return { target: { kind: "fact", label: same }, reason: "existing" };
+    return { target: { kind: "fact", label }, reason: "new" };
+  });
+
+  const mapsTo = (field: ImportFieldKey) =>
+    choices.some((c) => c.target.kind === "field" && c.target.field === field);
+
+  if (!mapsTo("email")) {
+    let best = -1;
+    sheet.columns.forEach((column, i) => {
+      if (choices[i].reason !== "new" && choices[i].reason !== "existing") return;
+      if (column.filled === 0 || column.emails / column.filled < 0.6) return;
+      if (best === -1 || column.emails > sheet.columns[best].emails) best = i;
+    });
+    if (best !== -1) {
+      choices[best] = { target: { kind: "field", field: "email" }, reason: "content" };
+    }
+  }
+
+  // A lone „Име“ holding „Мария Иванова“ is the whole name. As a first name
+  // every greeting would read „Здравей, Мария Иванова“.
+  sheet.columns.forEach((column, i) => {
+    const choice = choices[i];
+    if (mapsTo("last_name") || mapsTo("name")) return;
+    if (choice.reason !== "known" || choice.target.kind !== "field") return;
+    if (choice.target.field !== "first_name") return;
+    if (!headerKeys(column.header).some((key) => BARE_NAME_HEADERS.has(key))) return;
+    if (column.filled === 0 || column.multiWord / column.filled < 0.3) return;
+    choices[i] = { target: { kind: "field", field: "name" }, reason: "content" };
+  });
+
+  return choices;
+}
+
+/** The rows of the file through the chosen column targets. */
+export function parseImportSheet(
+  sheet: ImportSheet,
+  choices: ColumnChoice[],
+  segments: Segment[],
+  defaultSegmentKeys: string[] = [],
+): ParsedImport {
+  const mappedRows = sheet.rows.map((row) => ({
+    line: row.line,
+    mapped: mapCells(row.cells, sheet.columns, choices),
+  }));
+  return buildImport(mappedRows, isMailerLiteSheet(sheet), segments, defaultSegmentKeys);
+}
+
+/** Rows keyed by header (as `sheet_to_json` gives them), with the suggested mapping. */
 export function parseImportRows(
   rawRows: Record<string, unknown>[],
   segments: Segment[],
   defaultSegmentKeys: string[] = [],
+): ParsedImport {
+  const headers: string[] = [];
+  for (const raw of rawRows) {
+    for (const key of Object.keys(raw)) if (!headers.includes(key)) headers.push(key);
+  }
+  const sheet = buildSheet(
+    headers,
+    rawRows.map((raw, i) => ({ line: i + 2, cells: headers.map((h) => cleanCell(raw[h])) })),
+    1,
+  );
+  return parseImportSheet(sheet, suggestImportMapping(sheet), segments, defaultSegmentKeys);
+}
+
+function buildImport(
+  mappedRows: { line: number; mapped: MappedRow }[],
+  mailerLite: boolean,
+  segments: Segment[],
+  defaultSegmentKeys: string[],
 ): ParsedImport {
   const rows: ImportSubscriberRow[] = [];
   const skipped: ParsedImport["skipped"] = [];
@@ -555,25 +830,23 @@ export function parseImportRows(
   const usage = new Map<string, number>();
   const isKnown = (label: string) => resolve(label)?.existing === true;
 
-  const mappedRows = rawRows.map(mapRow);
   const factUsage = new Map<string, number>();
-  // MailerLite names the e-mail column „Subscriber“ and has a „Groups“ column.
-  const mailerLite = rawRows.some((raw) =>
-    Object.keys(raw).some((key) => {
-      const normalized = normalizeHeader(key);
-      return normalized === "subscriber" || normalized === "groups";
-    }),
-  );
   // MailerLite separates groups with ";" and keeps commas inside group names.
   // A file without a single ";" in its Groups column separates them with commas.
-  const groupSeparator = mappedRows.some((m) => m.fields.groups?.includes(";"))
+  const groupSeparator = mappedRows.some((m) => m.mapped.fields.groups?.includes(";"))
     ? ";"
     : ",";
 
-  mappedRows.forEach((mapped, index) => {
-    const line = index + 2;
+  mappedRows.forEach(({ line, mapped }) => {
     const row = mapped.fields;
-    const email = row.email?.trim().toLowerCase() ?? "";
+    let email = row.email?.trim().toLowerCase() ?? "";
+
+    // E-mail and phone typed into each other's boxes.
+    const phoneCell = row.phone?.trim().toLowerCase() ?? "";
+    if (email && !EMAIL_RE.test(email) && EMAIL_RE.test(phoneCell)) {
+      row.phone = row.email;
+      email = phoneCell;
+    }
 
     if (!email) {
       if (Object.values(row).every((v) => !v)) return;
@@ -673,12 +946,122 @@ export function parseImportRows(
   };
 }
 
-function sheetRowsFromWorkbook(book: XLSX.WorkBook): Record<string, unknown>[] {
+const SCIENTIFIC_RE = /^[+-]?\d+(?:\.\d+)?e[+-]?\d+$/i;
+
+/**
+ * A cell as Excel shows it — except a long number Excel shortens to
+ * „4.91766E+12“: that is a phone number, and the digits are kept whole.
+ */
+function cellText(cell: XLSX.CellObject | undefined): string {
+  if (!cell) return "";
+  if (cell.t === "n" && typeof cell.v === "number" && Number.isFinite(cell.v)) {
+    const shown = cell.w?.trim() ?? "";
+    if (!shown || SCIENTIFIC_RE.test(shown)) {
+      return Number.isInteger(cell.v) && Math.abs(cell.v) < 1e21
+        ? cell.v.toFixed(0)
+        : String(cell.v);
+    }
+  }
+  return XLSX.utils.format_cell(cell);
+}
+
+/** The first sheet, row by row, with its line numbers in the file. */
+function sheetMatrix(book: XLSX.WorkBook): { line: number; cells: string[] }[] {
   const sheet = book.Sheets[book.SheetNames[0]];
-  return XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
-    defval: "",
-    raw: false,
-  });
+  if (!sheet?.["!ref"]) return [];
+  const range = XLSX.utils.decode_range(sheet["!ref"]);
+  const rows: { line: number; cells: string[] }[] = [];
+  for (let r = range.s.r; r <= range.e.r; r += 1) {
+    const cells: string[] = [];
+    for (let c = 0; c <= range.e.c; c += 1) {
+      cells.push(cellText(sheet[XLSX.utils.encode_cell({ r, c })]));
+    }
+    rows.push({ line: r + 1, cells });
+  }
+  return rows;
+}
+
+function isEmailCell(value: string): boolean {
+  return EMAIL_RE.test(cleanCell(value).toLowerCase());
+}
+
+function filledCells(cells: string[]): number {
+  return cells.filter((cell) => cleanCell(cell)).length;
+}
+
+/** Columns with their header, how full they are and a few sample values. */
+function buildSheet(
+  headerCells: string[] | null,
+  dataRows: { line: number; cells: string[] }[],
+  headerLine: number,
+  title?: string,
+): ImportSheet {
+  const rows = dataRows.filter((row) => row.cells.some((cell) => cleanCell(cell)));
+  const width = Math.max(headerCells?.length ?? 0, ...rows.map((row) => row.cells.length), 0);
+  const columns: ImportColumn[] = [];
+  for (let index = 0; index < width; index += 1) {
+    const written = cleanCell(headerCells?.[index]);
+    let filled = 0;
+    let emails = 0;
+    let multiWord = 0;
+    const samples: string[] = [];
+    for (const row of rows) {
+      const value = cleanCell(row.cells[index]);
+      if (!value) continue;
+      filled += 1;
+      if (isEmailCell(value)) emails += 1;
+      if (/\S\s+\S/.test(value)) multiWord += 1;
+      if (samples.length < 3 && !samples.includes(value)) samples.push(value.slice(0, 80));
+    }
+    if (!written && filled === 0) continue;
+    columns.push({
+      index,
+      header: written || `Колона ${XLSX.utils.encode_col(index)}`,
+      filled,
+      emails,
+      multiWord,
+      samples,
+    });
+  }
+  return { columns, rows, headerLine, ...(title ? { title } : {}) };
+}
+
+/**
+ * Finds the header row: the nearest full row above the first e-mail, so a
+ * title row on top („Vessie event 1 december“) is not taken for the headers.
+ * A file that starts straight with data has no header row; its columns are
+ * recognised by their content.
+ */
+export function readImportSheet(matrix: { line: number; cells: string[] }[]): ImportSheet {
+  const firstData = matrix.findIndex((row, i) => i < 50 && row.cells.some(isEmailCell));
+  let headerIndex = -1;
+  if (firstData >= 0) {
+    const need = Math.min(2, filledCells(matrix[firstData].cells));
+    for (let i = firstData - 1; i >= 0; i -= 1) {
+      if (filledCells(matrix[i].cells) >= need) {
+        headerIndex = i;
+        break;
+      }
+    }
+    if (headerIndex === -1) return buildSheet(null, matrix, 0);
+  } else {
+    // No e-mail anywhere near the top: the first row is the header, as before.
+    headerIndex = matrix.findIndex((row) => filledCells(row.cells) > 0);
+    if (headerIndex === -1) return buildSheet(null, [], 0);
+  }
+
+  const title = matrix
+    .slice(0, headerIndex)
+    .map((row) => row.cells.map(cleanCell).filter(Boolean).join(" · "))
+    .filter(Boolean)
+    .join(" · ")
+    .slice(0, 200);
+  return buildSheet(
+    matrix[headerIndex].cells,
+    matrix.slice(headerIndex + 1),
+    matrix[headerIndex].line,
+    title || undefined,
+  );
 }
 
 /** UTF-8 first; a Bulgarian Excel "CSV" is often Windows-1251. */
@@ -696,28 +1079,30 @@ function decodeText(buffer: ArrayBuffer): string {
   return text.replace(/^﻿/, "");
 }
 
-export async function parseSubscriberFile(
-  file: File,
-  segments: Segment[],
-  defaultSegmentKeys: string[] = [],
-): Promise<ParsedImport> {
+/** Reads the file into columns and rows, without mapping anything yet. */
+export async function readSubscriberFile(file: File): Promise<ImportSheet> {
   const buffer = await file.arrayBuffer();
   const name = file.name.toLowerCase();
-
-  let rawRows: Record<string, unknown>[];
 
   if (name.endsWith(".csv") || name.endsWith(".tsv") || name.endsWith(".txt")) {
     // raw: every cell stays text — no "+359…" turned into a number, no
     // "2021-01-26 19:25:26" cut down to a date without the time.
     // The delimiter (comma, semicolon or MailerLite's tab) is detected.
     const book = XLSX.read(decodeText(buffer), { type: "string", raw: true });
-    rawRows = sheetRowsFromWorkbook(book);
-  } else {
-    const book = XLSX.read(buffer, { type: "array" });
-    rawRows = sheetRowsFromWorkbook(book);
+    return readImportSheet(sheetMatrix(book));
   }
+  const book = XLSX.read(buffer, { type: "array" });
+  return readImportSheet(sheetMatrix(book));
+}
 
-  return parseImportRows(rawRows, segments, defaultSegmentKeys);
+/** Reads and parses the file with the suggested column mapping. */
+export async function parseSubscriberFile(
+  file: File,
+  segments: Segment[],
+  defaultSegmentKeys: string[] = [],
+): Promise<ParsedImport> {
+  const sheet = await readSubscriberFile(file);
+  return parseImportSheet(sheet, suggestImportMapping(sheet), segments, defaultSegmentKeys);
 }
 
 /** Template for download — same columns as export. */

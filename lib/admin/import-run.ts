@@ -107,6 +107,18 @@ function cleanFacts(value: unknown): ImportFact[] {
 }
 
 /**
+ * The name from the file, unless it is only the start of the name we already
+ * have: a list with „Надя“ must not cut „Надя Шилер“ down to „Надя“.
+ */
+function fullerName(fromFile: string, stored: string | null | undefined): string | null {
+  const next = fromFile.replace(/\s+/g, " ").trim();
+  const prior = stored?.replace(/\s+/g, " ").trim() ?? "";
+  if (!next) return prior || null;
+  if (prior && prior.toLowerCase().startsWith(`${next.toLowerCase()} `)) return prior;
+  return next;
+}
+
+/**
  * Notes an earlier import wrote („Bulgaria · Килограми: 5-10 кг“) and nothing
  * else: every part is something this row now stores as a fact.
  */
@@ -248,11 +260,11 @@ export async function importSubscriberBatch(
       locale,
     );
 
-    const name =
+    const name = fullerName(
       row.name?.trim() ||
-      [row.first_name?.trim(), row.last_name?.trim()].filter(Boolean).join(" ") ||
-      before?.name ||
-      null;
+        [row.first_name?.trim(), row.last_name?.trim()].filter(Boolean).join(" "),
+      before?.name,
+    );
 
     const keptUnsubscribed =
       before?.status === "unsubscribed" && row.status !== "unsubscribed";
