@@ -118,6 +118,12 @@ export const MCP_CATALOG = {
       create_segment: a("actions", "createSegment"),
       update_segment: a("actions", "updateSegment"),
       delete_segment: a("actions", "deleteSegment", undefined, "delete"),
+      merge_segments: a(
+        "actions",
+        "mergeSegments",
+        "Слива групи (segments) в една: target_key за съществуваща или new_name за нова. Хората, кампаниите, автоматизациите, формите, продуктите и Launchify минават в нея, слетите се изтриват.",
+        "bulk",
+      ),
       create_status: a("contactActions", "createContactStatus", "Нов CRM статус."),
       update_status: a("contactActions", "updateContactStatus", "Преименува или оцветява CRM статус."),
       delete_status: a("contactActions", "deleteContactStatus", "Изтрива CRM статус.", "delete"),

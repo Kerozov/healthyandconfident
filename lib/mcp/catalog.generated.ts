@@ -524,6 +524,19 @@ export const MCP_SIGNATURES: Record<string, McpSignature> = {
     "summary": "Импортира абонати",
     "auditAction": "import"
   },
+  "actions:mergeSegments": {
+    "params": [
+      {
+        "name": "input",
+        "type": "{ source_keys: string[]; /** Existing group to merge into. Leave empty to create a new one. */ target_key?: null | string; /** Name for the new group, or a new name for `target_key`. */ new_name?: null | string; /** Segment the new group is filed under; default: that of the first merged group. */ group_id?: null | string }",
+        "optional": false
+      }
+    ],
+    "returns": "ActionResult & { target_key?: string | undefined; people?: number | undefined; }",
+    "doc": "Merges groups into one: an existing group (`target_key`) or a new one named `new_name`. People, campaigns, drafts, automations, forms, products and the Launchify sync all move to it, and the merged groups are deleted. Nothing is sent.",
+    "summary": "Сля групи",
+    "auditAction": "update"
+  },
   "actions:previewAudience": {
     "params": [
       {

@@ -230,6 +230,16 @@ export type Database = {
         Args: { p_subscriber_id: string; p_new_email: string };
         Returns: Json;
       };
+      /** Migration 101 — merge groups into one across people, campaigns, automations, forms and products. */
+      merge_segments: {
+        Args: {
+          p_sources: string[];
+          p_target: string;
+          p_target_name?: string | null;
+          p_target_group_id?: string | null;
+        };
+        Returns: Json;
+      };
       /** Migration 075 — distinct tags of subscribed subscribers, in one call. */
       subscriber_tags: {
         Args: Record<string, never>;

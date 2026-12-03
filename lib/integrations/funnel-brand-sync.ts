@@ -191,6 +191,47 @@ export async function saveFunnelBrandSettings(
   return parsed;
 }
 
+/**
+ * After groups are merged into `target`, every choice that led to one of them
+ * leads to `target` instead. A webinar or tag whose own group was merged gets
+ * an explicit choice too — otherwise the next sync would bring the old group
+ * back under its default name.
+ */
+export async function remapFunnelBrandSegmentKeys(
+  sources: string[],
+  target: string,
+): Promise<void> {
+  const state = await getSyncState(FUNNEL_BRAND_INTEGRATION);
+  if (!state && getFunnelBrandConfig() === null) return;
+
+  const merged = new Set(sources);
+  const settings = parseSyncSettings(state?.settings);
+  const toTarget = () => ({ mode: "existing" as const, key: target });
+  const leadsToMerged = (choice: FunnelSegmentChoice | FunnelTagChoice, ownKey: string) =>
+    (choice.mode === "existing" && merged.has(choice.key)) ||
+    (choice.mode === "custom" && merged.has(slugify(choice.name))) ||
+    ((choice.mode === "same" || choice.mode === "keep") && merged.has(ownKey));
+
+  for (const [segment, choice] of Object.entries(settings.routing)) {
+    if (leadsToMerged(choice, segment)) settings.routing[segment] = toTarget();
+  }
+  for (const [tag, choice] of Object.entries(settings.tagMap)) {
+    if (leadsToMerged(choice, tag)) settings.tagMap[tag] = toTarget();
+  }
+  for (const key of sources) {
+    settings.routing[key] ??= toTarget();
+    settings.tagMap[key] ??= toTarget();
+  }
+  if (settings.defaultChoice.mode === "existing" && merged.has(settings.defaultChoice.key)) {
+    settings.defaultChoice = toTarget();
+  }
+  if (settings.alsoAddKey && merged.has(settings.alsoAddKey)) settings.alsoAddKey = target;
+
+  await saveSyncState(FUNNEL_BRAND_INTEGRATION, {
+    settings: { ...(state?.settings ?? {}), ...settings },
+  });
+}
+
 /** The funnels behind the key. */
 export async function listFunnelBrandFunnels(): Promise<
   { ok: true; funnels: FunnelBrandFunnelOption[] } | { ok: false; message: string }

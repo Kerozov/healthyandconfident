@@ -126,6 +126,7 @@ import type {
   SiteProduct,
 } from "@/lib/supabase/types";
 import { slugify, chunkArray } from "@/lib/utils";
+import { remapFunnelBrandSegmentKeys } from "@/lib/integrations/funnel-brand-sync";
 import { formatScheduledAt, parseScheduledAt, SCHEDULE_TIMEZONE } from "@/lib/datetime";
 import type { AudienceInput, CampaignStatus, EmailHeaderSize, SmsCampaignStatus, Segment, SegmentGroup } from "@/lib/supabase/types";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
@@ -2372,7 +2373,11 @@ export async function updateSegmentGroup(input: {
   if (!group) return { ok: false, message: "Group not found." };
 
   const patch: Partial<Pick<SegmentGroup, "name" | "description" | "parent_id">> = {};
-  if (input.name !== undefined) patch.name = input.name.trim();
+  if (input.name !== undefined) {
+    const name = input.name.trim();
+    if (!name) return { ok: false, message: "Името на сегмента не може да е празно." };
+    patch.name = name;
+  }
   if (input.description !== undefined) {
     patch.description = input.description?.trim() || null;
   }
@@ -2531,6 +2536,99 @@ export async function deleteSegment(id: string): Promise<ActionResult> {
   revalidatePath("/admin/subscribers");
   revalidatePath("/admin/campaigns");
   return { ok: true };
+}
+
+const MERGE_ERRORS: Record<string, string> = {
+  invalid_target: "Не може да се слее в тази група.",
+  no_sources: "Избери поне една група, различна от целевата.",
+  protected_source: "Групите „all“ и „en“ не се сливат.",
+  target_name_required: "Въведи име на новата група.",
+  source_not_found: "Някоя от групите вече не съществува. Опресни страницата.",
+};
+
+/**
+ * Merges groups into one: an existing group (`target_key`) or a new one named
+ * `new_name`. People, campaigns, drafts, automations, forms, products and the
+ * Launchify sync all move to it, and the merged groups are deleted. Nothing is
+ * sent.
+ */
+export async function mergeSegments(input: {
+  source_keys: string[];
+  /** Existing group to merge into. Leave empty to create a new one. */
+  target_key?: string | null;
+  /** Name for the new group, or a new name for `target_key`. */
+  new_name?: string | null;
+  /** Segment the new group is filed under; default: that of the first merged group. */
+  group_id?: string | null;
+}): Promise<ActionResult & { target_key?: string; people?: number }> {
+  const guard = await guardAction("subscribers", {
+    action: "update",
+    summary: "Сля групи",
+    entityType: "segment",
+  });
+  if (!guard.ok) return guard;
+  const supabase = getAdminClient();
+
+  const sources = [...new Set((input.source_keys ?? []).map((k) => k.trim()).filter(Boolean))];
+  const newName = input.new_name?.trim() || null;
+  let target = input.target_key?.trim() || "";
+
+  if (!target) {
+    if (!newName) return { ok: false, message: MERGE_ERRORS.target_name_required };
+    const base = slugify(newName);
+    if (!base || base === "all") return { ok: false, message: "Невалидно име на групата." };
+    // A merged group's own key is reused, so "merge into this one, renamed" just works.
+    target = base;
+    if (!sources.includes(base)) {
+      const { data } = await supabase.from("segments").select("key").like("key", `${base}%`);
+      const taken = new Set(((data as { key: string }[] | null) ?? []).map((r) => r.key));
+      for (let n = 2; taken.has(target); n += 1) target = `${base}-${n}`;
+    }
+  }
+
+  if (sources.filter((k) => k !== target).length === 0) {
+    return { ok: false, message: MERGE_ERRORS.no_sources };
+  }
+
+  const { data, error } = await supabase.rpc("merge_segments", {
+    p_sources: sources,
+    p_target: target,
+    p_target_name: newName,
+    p_target_group_id: input.group_id?.trim() || null,
+  });
+  if (error) {
+    const code = Object.keys(MERGE_ERRORS).find((c) => error.message.includes(c));
+    return { ok: false, message: code ? MERGE_ERRORS[code] : error.message };
+  }
+
+  const result = (data ?? {}) as { merged?: string[]; moved?: Record<string, number> };
+  const merged = result.merged ?? sources.filter((k) => k !== target);
+
+  let warning = "";
+  try {
+    await remapFunnelBrandSegmentKeys(merged, target);
+  } catch (err) {
+    console.error("[mergeSegments] launchify settings:", err);
+    warning = " Настройките на Launchify не се обновиха - провери ги в „Връзки“.";
+  }
+
+  for (const path of [
+    "/admin/subscribers",
+    "/admin/campaigns",
+    "/admin/automations",
+    "/admin/forms",
+    "/admin/website",
+  ]) {
+    revalidatePath(path);
+  }
+
+  const people = result.moved?.subscribers ?? 0;
+  return {
+    ok: true,
+    target_key: target,
+    people,
+    message: `Слети ${merged.length} групи. ${people} души са в общата група.${warning}`,
+  };
 }
 
 // ── Audience targeting ──────────────────────────────────────

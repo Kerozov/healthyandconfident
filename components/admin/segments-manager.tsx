@@ -2,10 +2,15 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Loader2, Merge, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { Segment, SegmentGroup } from "@/lib/supabase/types";
 import type { AudienceCount } from "@/lib/segments/hierarchy";
-import { createSegment, deleteSegment, updateSegment } from "@/app/(admin)/admin/actions";
+import {
+  createSegment,
+  deleteSegment,
+  mergeSegments,
+  updateSegment,
+} from "@/app/(admin)/admin/actions";
 import { Field, Input, Card, Select } from "@/components/admin/fields";
 import { AudienceCountBadge } from "@/components/admin/audience-count-badge";
 
@@ -32,6 +37,16 @@ export function SegmentsManager({
     description: "",
     group_id: "",
   });
+  const [merging, setMerging] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [mergeTarget, setMergeTarget] = useState<{
+    mode: "new" | "existing";
+    name: string;
+    key: string;
+    rename: string;
+    group_id: string;
+  }>({ mode: "new", name: "", key: "", rename: "", group_id: "" });
+  const [notice, setNotice] = useState<string | null>(null);
 
   const groupNameById = useMemo(
     () => new Map(groups.map((group) => [group.id, group.name])),
@@ -102,6 +117,62 @@ export function SegmentsManager({
     });
   }
 
+  const nameByKey = useMemo(
+    () => new Map(segments.map((segment) => [segment.key, segment.name])),
+    [segments],
+  );
+  const mergeSources = selected.filter(
+    (key) => !(mergeTarget.mode === "existing" && key === mergeTarget.key),
+  );
+  const mergeTargetName =
+    mergeTarget.mode === "new"
+      ? mergeTarget.name.trim()
+      : mergeTarget.rename.trim() || nameByKey.get(mergeTarget.key) || "";
+  const mergeReady =
+    mergeSources.length > 0 &&
+    (mergeTarget.mode === "new" ? Boolean(mergeTarget.name.trim()) : Boolean(mergeTarget.key));
+
+  function closeMerge() {
+    setMerging(false);
+    setSelected([]);
+    setMergeTarget({ mode: "new", name: "", key: "", rename: "", group_id: "" });
+  }
+
+  function toggleSelected(key: string) {
+    setSelected((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+  }
+
+  function runMerge() {
+    if (!mergeReady) return;
+    const names = mergeSources.map((key) => `„${nameByKey.get(key) ?? key}“`).join(", ");
+    if (
+      !confirm(
+        `Да сляя ${names} в „${mergeTargetName}“?\n\n` +
+          "Хората, кампаниите, автоматизациите, формите, продуктите и импортът от Launchify минават в общата група, а слетите групи се изтриват. Нищо не се изпраща. Това не се връща.",
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const res = await mergeSegments({
+        source_keys: mergeSources,
+        target_key: mergeTarget.mode === "existing" ? mergeTarget.key : null,
+        new_name:
+          mergeTarget.mode === "new" ? mergeTarget.name : mergeTarget.rename.trim() || null,
+        group_id: mergeTarget.mode === "new" ? mergeTarget.group_id || null : null,
+      });
+      if (!res.ok) {
+        setError(res.message || "Сливането не успя.");
+        return;
+      }
+      setNotice(res.message ?? "Групите са слети.");
+      closeMerge();
+      router.refresh();
+    });
+  }
+
   function changeGroup(id: string, groupId: string | null) {
     startTransition(async () => {
       const res = await updateSegment({ id, group_id: groupId });
@@ -168,6 +239,128 @@ export function SegmentsManager({
         </div>
       </form>
       {error && <p className="mb-4 text-sm text-coral-600">{error}</p>}
+      {notice && <p className="mb-4 text-sm text-forest-700">{notice}</p>}
+
+      {merging ? (
+        <div className="mb-4 space-y-4 rounded-xl border border-forest-600/30 bg-forest-600/5 p-4">
+          <div>
+            <p className="font-semibold">Сливане на групи</p>
+            <p className="text-sm text-ink-soft">
+              Отметни в списъка групите, които да станат една
+              {selected.length > 0 ? ` (избрани: ${selected.length})` : ""}. Хората,
+              кампаниите, автоматизациите, формите, продуктите и импортът от Launchify
+              минават в общата група, а слетите групи се изтриват. Нищо не се изпраща.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="merge-target"
+                checked={mergeTarget.mode === "new"}
+                onChange={() => setMergeTarget({ ...mergeTarget, mode: "new" })}
+              />
+              В нова група
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="merge-target"
+                checked={mergeTarget.mode === "existing"}
+                onChange={() => setMergeTarget({ ...mergeTarget, mode: "existing" })}
+              />
+              В съществуваща група
+            </label>
+          </div>
+
+          {mergeTarget.mode === "new" ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Име на новата група">
+                <Input
+                  value={mergeTarget.name}
+                  onChange={(e) => setMergeTarget({ ...mergeTarget, name: e.target.value })}
+                  placeholder="Active sitting - всички"
+                />
+              </Field>
+              <Field label="Сегмент" hint="По подразбиране: сегментът на първата отметната група.">
+                <Select
+                  value={mergeTarget.group_id}
+                  onChange={(e) => setMergeTarget({ ...mergeTarget, group_id: e.target.value })}
+                >
+                  <option value="">Като слетите групи</option>
+                  {groups.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Обща група">
+                <Select
+                  value={mergeTarget.key}
+                  onChange={(e) => setMergeTarget({ ...mergeTarget, key: e.target.value })}
+                >
+                  <option value="">- Избери група -</option>
+                  {sortedSegments.map((segment) => (
+                    <option key={segment.id} value={segment.key}>
+                      {segment.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Ново име (по избор)">
+                <Input
+                  value={mergeTarget.rename}
+                  onChange={(e) => setMergeTarget({ ...mergeTarget, rename: e.target.value })}
+                  placeholder={nameByKey.get(mergeTarget.key) ?? "Остава същото"}
+                />
+              </Field>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={runMerge}
+              disabled={pending || !mergeReady}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-forest-600 px-5 text-sm font-semibold text-cream hover:bg-forest-700 disabled:opacity-60"
+            >
+              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Merge className="h-4 w-4" />}
+              {mergeSources.length > 0
+                ? `Слей ${mergeSources.length} ${mergeSources.length === 1 ? "група" : "групи"}`
+                : "Слей"}
+            </button>
+            <button
+              type="button"
+              onClick={closeMerge}
+              disabled={pending}
+              className="inline-flex h-10 items-center justify-center rounded-full px-4 text-sm text-ink-soft hover:bg-ink/5"
+            >
+              Откажи
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="mb-3 flex justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              setNotice(null);
+              setEditing(null);
+              setMerging(true);
+            }}
+            disabled={pending || sortedSegments.length < 2}
+            className="inline-flex h-9 items-center gap-2 rounded-full border border-ink/10 px-4 text-sm font-medium text-ink hover:bg-ink/5 disabled:opacity-40"
+          >
+            <Merge className="h-4 w-4" />
+            Слей групи
+          </button>
+        </div>
+      )}
 
       <div className="divide-y divide-ink/5 rounded-xl border border-ink/10">
         {sortedSegments.length === 0 ? (
@@ -178,6 +371,16 @@ export function SegmentsManager({
               key={segment.id}
               className="flex flex-wrap items-center justify-between gap-4 px-4 py-3"
             >
+              {merging && (
+                <input
+                  type="checkbox"
+                  checked={selected.includes(segment.key)}
+                  onChange={() => toggleSelected(segment.key)}
+                  disabled={pending || segment.key === "en"}
+                  aria-label={`Слей ${segment.name}`}
+                  className="h-4 w-4 shrink-0"
+                />
+              )}
               {editing?.id === segment.id ? (
                 <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto] sm:items-center">
                   <Input
@@ -244,7 +447,7 @@ export function SegmentsManager({
                 </p>
               </div>
               )}
-              <div className="flex shrink-0 items-center gap-2">
+              <div className={`flex shrink-0 items-center gap-2 ${merging ? "hidden" : ""}`}>
                 <button
                   type="button"
                   onClick={() =>
