@@ -143,7 +143,10 @@ function copyrightLine(footer: EmailFooterConfig, year: number): string {
 }
 
 function ctaBlock(cta: EmailCta): string {
-  if (!cta.label.trim() || !cta.href.trim() || !isSafeHref(cta.href)) {
+  const rawHref = cta.href.trim();
+  // A form invitation goes out as one email; the worker fills {{form_url}}
+  // with each person's own link, which the server built.
+  if (!cta.label.trim() || !rawHref || (rawHref !== "{{form_url}}" && !isSafeHref(rawHref))) {
     return "";
   }
   const label = escapeHtml(cta.label.trim());
