@@ -3033,6 +3033,8 @@ export async function sendEmailCampaign(input: {
   attachment_filename?: string;
   hero_image_url?: string;
   signature_enabled?: boolean;
+  /** Sent from a saved draft: the draft is removed once the campaign exists. */
+  draft_id?: string;
 }): Promise<ActionResult> {
   const guard = await guardAction("campaigns", { action: "send", summary: "Изпрати имейл кампания" });
   if (!guard.ok) return guard;
@@ -3047,7 +3049,7 @@ export async function sendEmailCampaign(input: {
   const locale = input.audience.locale || undefined;
   const audience = await resolveAudience(input.audience);
 
-  return dispatchCampaign({
+  const result = await dispatchCampaign({
     subject: input.subject,
     html: input.html,
     cta_label: input.cta_label,
@@ -3062,6 +3064,106 @@ export async function sendEmailCampaign(input: {
     hero_image_url: input.hero_image_url,
     signature_enabled: input.signature_enabled,
   });
+
+  if (result.ok && input.draft_id) {
+    // Only a row that is still a draft: an id that somehow points at a real
+    // campaign must never delete it.
+    await getAdminClient()
+      .from("email_campaigns")
+      .delete()
+      .eq("id", input.draft_id)
+      .eq("status", "draft");
+    revalidatePath("/admin/campaigns");
+  }
+  return result;
+}
+
+/**
+ * Keep an unfinished campaign in the list under "Чернови", so it can be picked
+ * up later from any device. Nothing is sent and no worker job is made. With an
+ * `id` the same draft is overwritten; without one a new draft is created.
+ */
+export async function saveEmailCampaignDraft(input: {
+  id?: string;
+  subject: string;
+  html: string;
+  cta_label?: string;
+  cta_url?: string;
+  audience: AudienceInput;
+  scheduled_at?: string;
+  attachment_path?: string;
+  attachment_filename?: string;
+  hero_image_url?: string;
+  signature_enabled?: boolean;
+}): Promise<ActionResult> {
+  const guard = await guardAction("campaigns", {
+    action: "save",
+    summary: "Запази чернова на имейл кампания",
+  });
+  if (!guard.ok) return guard;
+
+  const subject = input.subject.trim();
+  if (!subject && !input.html.trim()) {
+    return { ok: false, message: "Напиши тема или текст, преди да запазиш черновата." };
+  }
+
+  // The label the list shows ("all · без:…", "tags: …"). Worked out the same
+  // way a send does; a lookup that fails only leaves the label empty.
+  let segmentTag = "";
+  let targetTags: string[] | null = null;
+  try {
+    const audience = await resolveAudience(input.audience);
+    segmentTag = audience.segment_tag;
+    targetTags = audience.target_tags;
+  } catch {
+    // Keep the draft — the audience is chosen again before sending anyway.
+  }
+
+  const row = {
+    subject,
+    html: input.html,
+    cta_label: input.cta_label?.trim() ?? "",
+    cta_url: input.cta_url?.trim() ?? "",
+    locale: input.audience.locale || null,
+    segment_tag: segmentTag,
+    target_tags: targetTags,
+    attachment_path: input.attachment_path?.trim() || null,
+    attachment_filename: input.attachment_filename?.trim() || null,
+    hero_image_url: input.hero_image_url?.trim() || null,
+    signature_enabled: input.signature_enabled !== false,
+    draft_state: {
+      audience: input.audience,
+      scheduled_at: input.scheduled_at ?? "",
+    },
+  };
+
+  const supabase = getAdminClient();
+  if (input.id) {
+    const { data, error } = await supabase
+      .from("email_campaigns")
+      .update(row)
+      .eq("id", input.id)
+      .eq("status", "draft")
+      .select("id")
+      .maybeSingle();
+    if (error) return { ok: false, message: error.message };
+    if (data) {
+      revalidatePath("/admin/campaigns");
+      return { ok: true, id: input.id };
+    }
+    // Deleted or sent from another tab meanwhile: keep the text as a new draft.
+  }
+
+  const { data, error } = await supabase
+    .from("email_campaigns")
+    .insert({ ...row, status: "draft", recipients_count: 0, total_count: 0 })
+    .select("id")
+    .single();
+  if (error || !data) {
+    return { ok: false, message: error?.message ?? "Черновата не се запази." };
+  }
+  revalidatePath("/admin/campaigns");
+  return { ok: true, id: (data as { id: string }).id };
 }
 
 const TEST_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

@@ -355,6 +355,14 @@ export type EmailCampaign = {
   hero_image_url: string | null;
   /** Include the global email signature block in this campaign's send. */
   signature_enabled: boolean;
+  /** Only on drafts: the audience and send time picked in the editor. */
+  draft_state?: EmailCampaignDraftState | null;
+};
+
+export type EmailCampaignDraftState = {
+  audience: AudienceInput;
+  /** Raw datetime-local value, Europe/Sofia wall clock; "" = send right away. */
+  scheduled_at: string;
 };
 
 export type AudienceMode = "segment" | "tags";

@@ -857,7 +857,7 @@ export const MCP_SIGNATURES: Record<string, McpSignature> = {
     "params": [
       {
         "name": "input",
-        "type": "{ subject: string; html: string; cta_label?: string; cta_url?: string; audience: { mode: 'segment' | 'tags'; segment_key?: string; /** One or more segments (OR) — subscriber must match at least one. */ segment_keys?: string[]; /** Groups (OR) — expands to all segments in each group and nested subgroups. */ group_ids?: string[]; tags?: string[]; locale?: '' | 'bg' | 'en'; /** Never send to subscribers in these segments, whatever the include rules say. */ exclude_segment_keys?: string[]; /** Never send to subscribers in these groups (and their nested subgroups). */ exclude_group_ids?: string[] }; scheduled_at?: string; attachment_path?: string; attachment_filename?: string; hero_image_url?: string; signature_enabled?: boolean }",
+        "type": "{ subject: string; html: string; cta_label?: string; cta_url?: string; audience: { mode: 'segment' | 'tags'; segment_key?: string; /** One or more segments (OR) — subscriber must match at least one. */ segment_keys?: string[]; /** Groups (OR) — expands to all segments in each group and nested subgroups. */ group_ids?: string[]; tags?: string[]; locale?: '' | 'bg' | 'en'; /** Never send to subscribers in these segments, whatever the include rules say. */ exclude_segment_keys?: string[]; /** Never send to subscribers in these groups (and their nested subgroups). */ exclude_group_ids?: string[] }; scheduled_at?: string; attachment_path?: string; attachment_filename?: string; hero_image_url?: string; signature_enabled?: boolean; /** Sent from a saved draft: the draft is removed once the campaign exists. */ draft_id?: string }",
         "optional": false
       }
     ],
@@ -1406,7 +1406,7 @@ export const MCP_SIGNATURES: Record<string, McpSignature> = {
   },
   "data:getEmailCampaigns": {
     "params": [],
-    "returns": "({ id: string; subject: string; html: string; cta_label: string; cta_url: string; locale: null | 'bg' | 'en'; segment_tag: string; recipients_count: number; worker_job_id: null | string; status: 'failed' | 'sent' | 'scheduled' | 'canceled' | 'draft' | 'queued' | 'sending' | 'partial'; scheduled_at: null | string; sent_at: null | string; error: null | string; created_at: string; sent_count: number; failed_count: number; opened_count: number; machine_opened_count: number; delivered_count: number; not_opened_count: number; bounced_count: number; total_count: number; clicked_count: number; last_synced_at: null | string; parent_campaign_id: null | string; target_tags: null | string[]; attachment_path: null | string; attachment_filename: null | string; hero_image_url: null | string; /** Include the global email signature block in this campaign's send. */ signature_enabled: boolean })[]",
+    "returns": "EmailCampaign[]",
     "doc": "",
     "summary": "",
     "auditAction": ""

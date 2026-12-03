@@ -24,6 +24,7 @@ import {
 } from "@/lib/email/products-block";
 import { isStripeProductId } from "@/lib/stripe/parse-stripe-id";
 import { guideEmailMarker } from "@/lib/email/guides-block";
+import { splitPreheader } from "@/lib/email/preheader";
 import { parseYoutubeVideoId, youtubeThumbnailUrl } from "@/lib/youtube";
 
 export type EmailBlockAlign = "left" | "center" | "right";
@@ -912,7 +913,9 @@ function parseChunk(chunk: string): EmailBlock[] {
 
 /** Read a stored email body back into editable blocks. */
 export function parseEmailBlocks(raw: string): EmailBlock[] {
-  const source = (raw ?? "").replace(/\r\n/g, "\n").trim();
+  // The hidden preview text is not a block: the campaign editor keeps it in a
+  // field of its own, and as a "legacy" node it would turn into visible text.
+  const source = splitPreheader(raw ?? "").body.replace(/\r\n/g, "\n").trim();
   if (!source) return [];
 
   const blocks: EmailBlock[] = [];

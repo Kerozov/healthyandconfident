@@ -37,7 +37,10 @@ export function CampaignsWorkspace({
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<"email" | "sms">("email");
-  const [composing, setComposing] = useState<{ initial: CopiedEmail | null } | null>(null);
+  const [composing, setComposing] = useState<{
+    initial: CopiedEmail | null;
+    draft?: EmailCampaign;
+  } | null>(null);
   const [pasteHandled, setPasteHandled] = useState(false);
   const copiedEmail = useCopiedEmail();
 
@@ -53,6 +56,11 @@ export function CampaignsWorkspace({
   function openComposer(initial: CopiedEmail | null) {
     if (initial) setTab("email");
     setComposing({ initial });
+  }
+
+  function openDraft(draft: EmailCampaign) {
+    setTab("email");
+    setComposing({ initial: null, draft });
   }
 
   function closeComposer() {
@@ -132,7 +140,7 @@ export function CampaignsWorkspace({
 
       {composing && (
         <CampaignComposer
-          key={composing.initial?.copiedAt ?? "blank"}
+          key={composing.draft?.id ?? composing.initial?.copiedAt ?? "blank"}
           segments={segments}
           groups={groups}
           products={products}
@@ -142,6 +150,7 @@ export function CampaignsWorkspace({
           workerConfigured={workerConfigured}
           tab={tab}
           initialEmail={composing.initial}
+          savedDraft={composing.draft ?? null}
           onClose={closeComposer}
         />
       )}
@@ -153,6 +162,7 @@ export function CampaignsWorkspace({
             products={products}
             guides={guides}
             forms={forms}
+            onOpenDraft={openDraft}
           />
         ) : (
           <SmsCampaignsTable campaigns={smsCampaigns} />

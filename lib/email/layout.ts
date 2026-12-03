@@ -2,6 +2,7 @@ import { siteConfig } from "@/lib/site";
 import { renderEmailHeroImage } from "@/lib/email/hero-image";
 import { DEFAULT_EMAIL_FOOTER } from "@/lib/email/footer-defaults";
 import { renderEmailSignatureAndFooter } from "@/lib/email/footer-html";
+import { renderPreheader, splitPreheader } from "@/lib/email/preheader";
 import type { EmailFooterConfig, EmailHeaderSize } from "@/lib/supabase/types";
 
 export type EmailCta = {
@@ -173,7 +174,7 @@ function resolveFooterConfig(
 /** Full branded HTML email — header, body, optional CTA, footer. */
 export function composeBrandedEmail(options: ComposeEmailOptions): string {
   const {
-    bodyHtml,
+    bodyHtml: rawBodyHtml,
     locale = "bg",
     cta,
     unsubscribeHref,
@@ -181,9 +182,13 @@ export function composeBrandedEmail(options: ComposeEmailOptions): string {
     heroImageUrl,
   } = options;
 
-  if (bodyHtml.includes(MARKER)) {
-    return bodyHtml;
+  if (rawBodyHtml.includes(MARKER)) {
+    return rawBodyHtml;
   }
+
+  // The preview text rides inside the body; it must be the first text after
+  // <body>, ahead of the header band, or inboxes preview the header instead.
+  const { preheader, body: bodyHtml } = splitPreheader(rawBodyHtml);
 
   const year = new Date().getFullYear();
   const button = cta ? ctaBlock(cta) : "";
@@ -206,6 +211,7 @@ export function composeBrandedEmail(options: ComposeEmailOptions): string {
   <title>${escapeHtml((footer.header_title ?? "").trim() || siteConfig.brand)}</title>
 </head>
 <body style="margin:0;padding:0;background-color:${COLORS.bgPrimary};font-family:Arial,Helvetica,sans-serif;-webkit-font-smoothing:antialiased">
+${renderPreheader(preheader)}
 ${MARKER}
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:${COLORS.bgPrimary}">
   <tr>
