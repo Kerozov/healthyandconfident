@@ -86,7 +86,7 @@ export function SiteHeader({
         locale={locale}
         items={items}
         cta={cta}
-        blackFriday={showBlackFriday && blackFriday ? { href: blackFriday.data.href } : null}
+        blackFriday={showBlackFriday && blackFriday ? { href: blackFriday.data.href, theme: blackFriday.data.theme } : null}
         className={cn(NAV_TOP[bars])}
         spacerClassName={cn(NAV_SPACER[bars])}
       />

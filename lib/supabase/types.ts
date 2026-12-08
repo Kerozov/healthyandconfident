@@ -1,4 +1,5 @@
 import type { EmailSignatureLink } from "@/lib/email/signature-links";
+import type { CampaignTheme } from "@/lib/site/campaign-theme";
 import type { SiteContactLink } from "@/lib/site/contact-links";
 import type { ThankYouButton } from "@/lib/site/thank-you-button";
 
@@ -670,6 +671,14 @@ export type SiteBlackFridayConfig = {
   banner_href: string;
   /** Group assigned to buyers after a confirmed Black Friday payment. */
   purchase_segment_key: string | null;
+  /** Season the campaign is dressed for (migration 102); missing on rows read before it. */
+  theme?: CampaignTheme;
+  /** Santa gift (migration 103): one item at a special price for a few minutes per visitor. */
+  santa_enabled?: boolean;
+  santa_item_key?: string | null;
+  santa_price?: number | string | null;
+  santa_minutes?: number;
+  santa_delay_seconds?: number;
   updated_at: string;
 };
 

@@ -9,6 +9,8 @@ export type BlackFridayPopupDeal = {
 /** `/api/black-friday/popup` — whether to show the popup and what to put in it. */
 export type BlackFridayPopupData = {
   live: boolean;
+  /** The Santa gift is on: the sleigh replaces the popup. */
+  santa: boolean;
   deadline: string | null;
   deals: BlackFridayPopupDeal[];
 };

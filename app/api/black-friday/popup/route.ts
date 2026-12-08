@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { isLocale } from "@/i18n/config";
 import { getBlackFridayConfig } from "@/lib/black-friday/config";
 import { getBlackFridayBundleOffers } from "@/lib/black-friday/offers";
+import { getSantaOffer } from "@/lib/black-friday/santa";
 import { blackFridayPhase } from "@/lib/site/black-friday-phase";
 import { formatCents } from "@/lib/site/price-format";
 import type { BlackFridayPopupData, BlackFridayPopupDeal } from "@/lib/black-friday/popup-types";
 
 export const dynamic = "force-dynamic";
 
-const OFF: BlackFridayPopupData = { live: false, deadline: null, deals: [] };
+const OFF: BlackFridayPopupData = { live: false, santa: false, deadline: null, deals: [] };
 
 /**
  * What the site-wide Black Friday popup shows. Asked by the browser, so the
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
     console.error("[black-friday] popup deals:", err instanceof Error ? err.message : err);
   }
 
-  const body: BlackFridayPopupData = { live: true, deadline: config.deadline, deals };
+  const body: BlackFridayPopupData = { live: true, santa: Boolean(await getSantaOffer(locale).catch(() => null)), deadline: config.deadline, deals };
   return NextResponse.json(body, {
     // Same answer for everyone: the CDN keeps it a minute, the browser always asks again
     // (a browser-side stale-while-revalidate would show yesterday's answer first).

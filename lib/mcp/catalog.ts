@@ -265,15 +265,15 @@ export const MCP_CATALOG = {
     },
   },
   black_friday: {
-    title: "Black Friday",
+    title: "Black Friday / Коледа",
     about: "Настройките на кампанията, отстъпките и пакетите.",
     actions: {
-      data: a("blackFriday", "getBlackFridayAdminData", "Всичко за Black Friday: настройки, отстъпки, пакети."),
-      save_config: a("blackFridayActions", "saveBlackFridayConfig", "Записва настройките на Black Friday."),
-      save_discount: a("blackFridayActions", "saveBlackFridayDiscount", "Създава или сменя отстъпка за Black Friday."),
-      delete_discount: a("blackFridayActions", "deleteBlackFridayDiscount", "Изтрива отстъпка за Black Friday.", "delete"),
-      save_bundle: a("blackFridayActions", "saveBlackFridayBundle", "Създава или сменя пакет за Black Friday."),
-      delete_bundle: a("blackFridayActions", "deleteBlackFridayBundle", "Изтрива пакет за Black Friday.", "delete"),
+      data: a("blackFriday", "getBlackFridayAdminData", "Всичко за кампанията с отстъпки (Black Friday или Коледа): настройки, отстъпки, пакети."),
+      save_config: a("blackFridayActions", "saveBlackFridayConfig", "Записва настройките на кампанията; theme е 'black_friday' или 'christmas'."),
+      save_discount: a("blackFridayActions", "saveBlackFridayDiscount", "Създава или сменя отстъпка за кампанията."),
+      delete_discount: a("blackFridayActions", "deleteBlackFridayDiscount", "Изтрива отстъпка за кампанията.", "delete"),
+      save_bundle: a("blackFridayActions", "saveBlackFridayBundle", "Създава или сменя пакет за кампанията."),
+      delete_bundle: a("blackFridayActions", "deleteBlackFridayBundle", "Изтрива пакет за кампанията.", "delete"),
     },
   },
   integrations: {

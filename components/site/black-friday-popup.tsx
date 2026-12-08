@@ -5,6 +5,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import type { Locale } from "@/i18n/config";
+import type { CampaignTheme } from "@/lib/site/campaign-theme";
+import { CAMPAIGN_CLASSES } from "@/components/site/campaign/theme-classes";
+import { Snowfall } from "@/components/site/campaign/christmas-decor";
+import { cn } from "@/lib/utils";
 import type { BlackFridayPopupData } from "@/lib/black-friday/popup-types";
 import { ModalCloseButton } from "@/components/site/modal-close-button";
 import { isCtaPreviewPage } from "@/lib/site/cta-preview";
@@ -32,20 +36,20 @@ const SNOOZE_MS = 24 * 60 * 60 * 1000;
 const RETRY_MS = 4000;
 
 /** The offers themselves, payment and forms: a popup there would only get in the way. */
-const SKIP_PATH = /^\/(?:bg|en)\/(?:black-friday|checkout|forms|unsubscribe)(?:\/|$)/;
+const SKIP_PATH = /^\/(?:bg|en)\/(?:black-friday|christmas|checkout|forms|unsubscribe)(?:\/|$)/;
 
-function hiddenUntil(): number {
+function hiddenUntil(key: string): number {
   try {
-    const value = Number(localStorage.getItem(STORAGE_KEY));
+    const value = Number(localStorage.getItem(key));
     return Number.isFinite(value) ? value : 0;
   } catch {
     return 0;
   }
 }
 
-function hideUntil(ms: number) {
+function hideUntil(key: string, ms: number) {
   try {
-    localStorage.setItem(STORAGE_KEY, String(ms));
+    localStorage.setItem(key, String(ms));
   } catch {
     // Private mode: it simply shows again on the next visit.
   }
@@ -115,12 +119,16 @@ export function BlackFridayPopup({
   locale,
   href,
   copy,
+  theme,
 }: {
   locale: Locale;
   href: string;
+  theme: CampaignTheme;
   copy: BlackFridayPopupCopy;
 }) {
   const pathname = usePathname();
+  const classes = CAMPAIGN_CLASSES[theme];
+  const storageKey = theme === "black_friday" ? STORAGE_KEY : `${STORAGE_KEY}_${theme}`;
   const [data, setData] = useState<BlackFridayPopupData | null>(null);
   const [open, setOpen] = useState(false);
   // Shown (or ruled out) for this visit — later page changes don't retry.
@@ -128,7 +136,7 @@ export function BlackFridayPopup({
 
   useEffect(() => {
     // A popup over the button preview would hide the very thing being shown.
-    if (isCtaPreviewPage() || Date.now() < hiddenUntil()) {
+    if (isCtaPreviewPage() || Date.now() < hiddenUntil(storageKey)) {
       doneRef.current = true;
       return;
     }
@@ -137,7 +145,7 @@ export function BlackFridayPopup({
     fetch(`/api/black-friday/popup?locale=${locale}`, { signal: controller.signal })
       .then((r) => (r.ok ? (r.json() as Promise<BlackFridayPopupData>) : null))
       .then((d) => {
-        if (d?.live) {
+        if (d?.live && !d.santa) {
           setData(d);
         } else {
           doneRef.current = true;
@@ -150,7 +158,7 @@ export function BlackFridayPopup({
         releaseAutoPopup(SLOT);
       });
     return () => controller.abort();
-  }, [locale]);
+  }, [locale, storageKey]);
 
   // (Re)armed on every page change until it has shown once.
   useEffect(() => {
@@ -193,16 +201,16 @@ export function BlackFridayPopup({
   }, [data, pathname]);
 
   const dismiss = useCallback(() => {
-    hideUntil(Date.now() + SNOOZE_MS);
+    hideUntil(storageKey, Date.now() + SNOOZE_MS);
     setOpen(false);
-  }, []);
+  }, [storageKey]);
 
   const deadline = data?.deadline ? Date.parse(data.deadline) : NaN;
 
   const goToOffers = useCallback(() => {
-    hideUntil(Number.isFinite(deadline) ? deadline : Date.now() + 7 * SNOOZE_MS);
+    hideUntil(storageKey, Number.isFinite(deadline) ? deadline : Date.now() + 7 * SNOOZE_MS);
     setOpen(false);
-  }, [deadline]);
+  }, [deadline, storageKey]);
 
   const endNow = useCallback(() => setOpen(false), []);
 
@@ -224,7 +232,10 @@ export function BlackFridayPopup({
 
   return (
     <div
-      className="fixed inset-0 z-[110] flex items-end justify-center bg-forest-900/60 p-3 backdrop-blur-sm sm:items-center sm:p-4"
+      className={cn(
+        "fixed inset-0 z-[110] flex items-end justify-center p-3 backdrop-blur-sm sm:items-center sm:p-4",
+        classes.popupOverlay,
+      )}
       role="dialog"
       aria-modal="true"
       aria-labelledby="bf-popup-title"
@@ -236,26 +247,39 @@ export function BlackFridayPopup({
       >
         <ModalCloseButton onClick={dismiss} label={copy.close} />
 
-        <div className="bg-forest-900 px-5 pb-6 pt-7 text-center text-white sm:px-8">
-          <p className="text-xs font-semibold uppercase tracking-widest text-gold-400">
+        <div
+          className={cn(
+            "relative overflow-hidden px-5 pb-6 pt-7 text-center text-white sm:px-8",
+            classes.popupHeader,
+          )}
+        >
+          {theme === "christmas" && <Snowfall className="opacity-50" />}
+          <p
+            className={cn(
+              "relative text-xs font-semibold uppercase tracking-widest",
+              classes.popupEyebrow,
+            )}
+          >
             {copy.eyebrow}
           </p>
           <h2
             id="bf-popup-title"
-            className="mt-2 px-8 font-display text-2xl font-semibold leading-tight sm:text-3xl"
+            className="relative mt-2 px-8 font-display text-2xl font-semibold leading-tight sm:text-3xl"
           >
             {copy.title}
           </h2>
-          <p className="mx-auto mt-3 max-w-sm text-sm leading-relaxed text-white/80">
+          <p className="relative mx-auto mt-3 max-w-sm text-sm leading-relaxed text-white/80">
             {copy.text}
           </p>
           {Number.isFinite(deadline) && (
-            <Countdown
-              deadline={deadline}
-              label={copy.countdownLabel}
-              units={copy.units}
-              onEnd={endNow}
-            />
+            <div className="relative">
+              <Countdown
+                deadline={deadline}
+                label={copy.countdownLabel}
+                units={copy.units}
+                onEnd={endNow}
+              />
+            </div>
           )}
         </div>
 
@@ -267,7 +291,12 @@ export function BlackFridayPopup({
                   key={deal.title}
                   className="flex items-center gap-3 rounded-2xl border border-forest-100 bg-white p-3.5"
                 >
-                  <span className="shrink-0 rounded-full bg-gold-400 px-2.5 py-1 text-xs font-bold tabular-nums text-forest-900">
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums",
+                      classes.popupSaving,
+                    )}
+                  >
                     −{deal.savedPercent}%
                   </span>
                   <span className="min-w-0 flex-1 text-sm font-semibold leading-snug text-slate-800">
@@ -287,7 +316,10 @@ export function BlackFridayPopup({
           <Link
             href={href}
             onClick={goToOffers}
-            className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-gold-400 px-6 py-3 text-base font-bold text-forest-900 transition-colors hover:bg-gold-500"
+            className={cn(
+              "mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-base font-bold transition-colors",
+              classes.popupCta,
+            )}
           >
             {copy.cta} <ArrowRight className="h-5 w-5" aria-hidden />
           </Link>

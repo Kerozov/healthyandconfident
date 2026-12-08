@@ -11,7 +11,7 @@ export default async function AdminBlackFridayPage() {
   return (
     <div>
       <PageHeader
-        title="Черен петък"
+        title="Черен петък и Коледа"
         description="Сроковете на кампанията, отстъпки на програми, оферти и ръководства, и комплекти от няколко продукта на една цена. Цените се взимат от Stripe и излизат веднага на /black-friday."
       />
       <BlackFridayManager {...data} siteOrigin={publicSiteOrigin()} />

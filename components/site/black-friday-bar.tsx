@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Snowflake } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { CampaignTheme } from "@/lib/site/campaign-theme";
+import { CAMPAIGN_CLASSES } from "@/components/site/campaign/theme-classes";
 
 /**
  * What the layout hands the bar. Only these fields: the campaign row also
@@ -17,6 +19,8 @@ export type BlackFridayBarData = {
   startsAt: string | null;
   /** End of the offers. The bar goes away then, even on a page cached earlier. */
   endsAt: string | null;
+  /** Season colors of the bar. */
+  theme: CampaignTheme;
 };
 
 export type BlackFridayBarCopy = {
@@ -100,6 +104,7 @@ export function BlackFridayBar({
 }) {
   const pathname = usePathname();
   const now = useNow();
+  const classes = CAMPAIGN_CLASSES[data.theme];
 
   const start = instant(data.startsAt);
   const early = now !== null && Number.isFinite(start) && now < start;
@@ -109,6 +114,9 @@ export function BlackFridayBar({
 
   const content = (
     <>
+      {data.theme === "christmas" && (
+        <Snowflake className="hidden h-4 w-4 shrink-0 text-tinsel-300 sm:block" aria-hidden />
+      )}
       {/* Two short lines on a phone, so the discount is not cut off; one line from `sm`. */}
       <span className="line-clamp-2 min-w-0 text-xs leading-tight sm:line-clamp-1 sm:text-sm">
         {data.text}
@@ -116,13 +124,18 @@ export function BlackFridayBar({
       {left !== null && (
         <span className="hidden shrink-0 font-medium text-white/70 md:inline" aria-hidden>
           {early ? copy.startsIn : copy.endsIn}{" "}
-          <span className="font-semibold tabular-nums text-gold-400">
+          <span className={cn("font-semibold tabular-nums", classes.barAccent)}>
             {formatLeft(left, copy.units)}
           </span>
         </span>
       )}
       {!onOffersPage && (
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-gold-400 px-3 py-1 text-xs font-bold text-forest-900 transition-colors group-hover:bg-gold-500 sm:px-4 sm:text-[13px]">
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors sm:px-4 sm:text-[13px]",
+            classes.barCta,
+          )}
+        >
           {copy.cta}
           <ArrowRight className="h-3.5 w-3.5" aria-hidden />
         </span>
@@ -136,7 +149,8 @@ export function BlackFridayBar({
   return (
     <div
       className={cn(
-        "animate-bf-bar-drop fixed inset-x-0 z-[55] h-10 border-b border-white/10 bg-forest-900 text-white",
+        "animate-bf-bar-drop fixed inset-x-0 z-[55] h-10 border-b text-white",
+        classes.bar,
         className,
       )}
     >

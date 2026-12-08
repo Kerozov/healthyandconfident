@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import type { Locale } from "@/i18n/config";
+import { cn } from "@/lib/utils";
+import type { CampaignTheme } from "@/lib/site/campaign-theme";
+import { CAMPAIGN_CLASSES } from "@/components/site/campaign/theme-classes";
 import { formatCents } from "@/lib/site/price-format";
 import type {
   BlackFridayBundleOffer,
@@ -60,15 +63,22 @@ function SavingsBadge({
   percent,
   locale,
   label,
+  className,
 }: {
   regularCents: number;
   finalCents: number;
   percent: number;
   locale: Locale;
   label: string;
+  className: string;
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-coral-700 px-3 py-1 text-xs font-bold text-white">
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold text-white",
+        className,
+      )}
+    >
       −{percent}%
       <span className="font-semibold text-white/90">
         · {label} {eur(regularCents - finalCents, locale)}
@@ -83,12 +93,15 @@ export function BlackFridayOfferCard({
   locale,
   copy,
   earlyKey,
+  theme = "black_friday",
 }: {
   offer: BlackFridayOffer;
   locale: Locale;
   copy: BlackFridayCardCopy;
   earlyKey?: string;
+  theme?: CampaignTheme;
 }) {
+  const classes = CAMPAIGN_CLASSES[theme];
   return (
     <article className="flex flex-col overflow-hidden rounded-3xl border border-forest-100 bg-white shadow-card">
       <div className="relative">
@@ -100,6 +113,7 @@ export function BlackFridayOfferCard({
             percent={offer.savedPercent}
             locale={locale}
             label={copy.savingsLabel}
+            className={classes.savingsBadge}
           />
         </div>
       </div>
@@ -124,11 +138,12 @@ export function BlackFridayOfferCard({
             earlyKey={earlyKey}
             locale={locale}
             label={copy.buyCta}
+            theme={theme}
           />
           {offer.href && (
             <Link
               href={offer.href}
-              className="block text-center text-sm font-medium text-forest-700 underline-offset-4 hover:underline"
+              className={cn("block text-center text-sm font-medium underline-offset-4 hover:underline", classes.link)}
             >
               {copy.detailsLink}
             </Link>
@@ -146,24 +161,35 @@ export function BlackFridayBundleCard({
   copy,
   earlyKey,
   wide,
+  theme = "black_friday",
 }: {
   bundle: BlackFridayBundleOffer;
   locale: Locale;
   copy: BlackFridayCardCopy;
   earlyKey?: string;
   wide: boolean;
+  theme?: CampaignTheme;
 }) {
+  const classes = CAMPAIGN_CLASSES[theme];
   return (
     <article
-      className={`overflow-hidden rounded-3xl border-2 border-gold-400 bg-white shadow-card ${
-        wide ? "lg:col-span-2" : ""
-      }`}
+      className={cn(
+        "overflow-hidden rounded-3xl border-2 bg-white shadow-card",
+        classes.bundleBorder,
+        wide && "lg:col-span-2",
+      )}
     >
+      {classes.bundleTop && <div aria-hidden className={classes.bundleTop} />}
       <div className={`grid gap-0 ${wide ? "md:grid-cols-[1.25fr_1fr]" : ""}`}>
         <div className="bg-cream p-6 sm:p-8">
           <div className="flex flex-wrap items-center gap-2">
             {bundle.badge && (
-              <span className="rounded-full bg-forest-900 px-3 py-1 text-xs font-bold text-white">
+              <span
+                className={cn(
+                  "rounded-full px-3 py-1 text-xs font-bold text-white",
+                  classes.bundleBadge,
+                )}
+              >
                 {bundle.badge}
               </span>
             )}
@@ -173,9 +199,15 @@ export function BlackFridayBundleCard({
               percent={bundle.savedPercent}
               locale={locale}
               label={copy.savingsLabel}
+              className={classes.savingsBadge}
             />
           </div>
-          <p className="mt-5 text-xs font-semibold uppercase tracking-wide text-forest-700">
+          <p
+            className={cn(
+              "mt-5 text-xs font-semibold uppercase tracking-wide",
+              classes.link,
+            )}
+          >
             {copy.includedLabel}
           </p>
           <ul className="mt-3 flex flex-col gap-2">
@@ -184,7 +216,10 @@ export function BlackFridayBundleCard({
                 {index > 0 && (
                   <span
                     aria-hidden
-                    className="mx-auto my-1 flex h-6 w-6 items-center justify-center rounded-full bg-gold-400 text-forest-900"
+                    className={cn(
+                      "mx-auto my-1 flex h-6 w-6 items-center justify-center rounded-full",
+                      classes.bundlePlus,
+                    )}
                   >
                     <Plus className="h-4 w-4" />
                   </span>
@@ -240,6 +275,7 @@ export function BlackFridayBundleCard({
               earlyKey={earlyKey}
               locale={locale}
               label={copy.bundleCta}
+              theme={theme}
             />
           </div>
         </div>

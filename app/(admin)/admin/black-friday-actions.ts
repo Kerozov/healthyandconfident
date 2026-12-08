@@ -18,6 +18,8 @@ import {
   type BlackFridayBundlePriceType,
   type BlackFridayDiscountType,
 } from "@/lib/black-friday/pricing";
+import type { SiteBlackFridayConfig } from "@/lib/supabase/types";
+import { isCampaignTheme, type CampaignTheme } from "@/lib/site/campaign-theme";
 
 export type BlackFridayActionResult = { ok: boolean; message?: string; id?: string };
 
@@ -94,12 +96,19 @@ export type BlackFridayConfigInput = {
   banner_text_en?: string;
   banner_href?: string;
   purchase_segment_key?: string | null;
+  theme?: CampaignTheme;
+  /** Santa gift. Omitted fields keep their stored values. */
+  santa_enabled?: boolean;
+  santa_item_key?: string | null;
+  santa_price?: number | null;
+  santa_minutes?: number;
+  santa_delay_seconds?: number;
 };
 
 export async function saveBlackFridayConfig(
   input: BlackFridayConfigInput,
 ): Promise<BlackFridayActionResult> {
-  const guardResult = await guard("Обнови кампанията за Черния петък");
+  const guardResult = await guard("Обнови кампанията с отстъпки");
   if (!guardResult.ok) return guardResult;
 
   const deadline = input.deadline?.trim() || null;
@@ -113,23 +122,66 @@ export async function saveBlackFridayConfig(
     return { ok: false, message: "Избери валидна група след покупка." };
   }
 
+  if (input.theme !== undefined && !isCampaignTheme(input.theme)) {
+    return { ok: false, message: "Визията трябва да е „Черен петък“ или „Коледа“." };
+  }
+
   const supabase = getAdminClient();
   const { data: existing, error: readError } = await supabase
     .from("site_black_friday")
-    .select("id")
+    .select("*")
     .order("updated_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   if (readError) return { ok: false, message: readError.message };
 
+  // Omitted Santa fields keep what is stored, so partial callers do not wipe them.
+  const stored = (existing ?? {}) as Partial<SiteBlackFridayConfig>;
+  const santaEnabled = input.santa_enabled ?? stored.santa_enabled ?? false;
+  const santaKey = input.santa_item_key !== undefined ? input.santa_item_key?.trim() || null : stored.santa_item_key ?? null;
+  const santaPrice =
+    input.santa_price !== undefined
+      ? input.santa_price
+      : stored.santa_price == null ? null : Number(stored.santa_price);
+  const santaMinutes = input.santa_minutes ?? stored.santa_minutes ?? 5;
+  const santaDelay = input.santa_delay_seconds ?? stored.santa_delay_seconds ?? 10;
+  const santaTouched = Object.keys(input).some((k) => k.startsWith("santa_"));
+  if (santaTouched || santaEnabled) {
+    if (!Number.isInteger(santaMinutes) || santaMinutes < 1 || santaMinutes > 1440) {
+      return { ok: false, message: "Подаръкът важи от 1 до 1440 минути." };
+    }
+    if (!Number.isInteger(santaDelay) || santaDelay < 0 || santaDelay > 120) {
+      return { ok: false, message: "Шейната се появява след 0 до 120 секунди." };
+    }
+    if (santaPrice != null && (!Number.isFinite(santaPrice) || santaPrice <= 0 || euroToCents(santaPrice) === null)) {
+      return { ok: false, message: "Цената на подаръка трябва да е положителна сума с най-много два знака след запетаята." };
+    }
+  }
+  if (santaEnabled) {
+    const item = santaKey ? (await getBlackFridayAdminItems()).get(santaKey) : undefined;
+    if (!item) return { ok: false, message: "Избери продукт за подаръка от Дядо Коледа." };
+    if (item.problem || item.regularCents === null) {
+      return { ok: false, message: `„${item.label}“ не може да е подарък: ${item.problem ?? "няма цена"}.` };
+    }
+    if (santaPrice == null || santaPrice <= 0 || Math.round(santaPrice * 100) >= item.regularCents) {
+      return { ok: false, message: "Цената на подаръка трябва да е над 0 и по-ниска от обикновената." };
+    }
+  }
+
   const payload = {
     enabled: input.enabled,
+    santa_enabled: santaEnabled,
+    santa_item_key: santaKey,
+    santa_price: santaPrice,
+    santa_minutes: santaMinutes,
+    santa_delay_seconds: santaDelay,
     deadline,
     early_access_deadline: start,
     early_access_form_slug: input.early_access_form_slug?.trim() || "",
     banner_text_bg: input.banner_text_bg?.trim() || "",
     banner_text_en: input.banner_text_en?.trim() || "",
     banner_href: input.banner_href?.trim() || "/black-friday",
+    ...(input.theme !== undefined ? { theme: input.theme } : {}),
     ...(groupKey !== undefined ? { purchase_segment_key: groupKey?.trim() || null } : {}),
     updated_at: new Date().toISOString(),
   };
@@ -154,7 +206,7 @@ export async function saveBlackFridayDiscount(input: {
   discount_value: number;
   enabled: boolean;
 }): Promise<BlackFridayActionResult> {
-  const guardResult = await guard("Обнови отстъпка за Черния петък");
+  const guardResult = await guard("Обнови отстъпка в кампанията");
   if (!guardResult.ok) return guardResult;
 
   try {
@@ -220,7 +272,7 @@ export async function saveBlackFridayDiscount(input: {
 }
 
 export async function deleteBlackFridayDiscount(itemKey: string): Promise<BlackFridayActionResult> {
-  const guardResult = await guard("Изтрий отстъпка за Черния петък");
+  const guardResult = await guard("Изтрий отстъпка от кампанията");
   if (!guardResult.ok) return guardResult;
   if (!parseBlackFridayItemKey(itemKey)) return { ok: false, message: "Невалиден продукт." };
   const { error } = await getAdminClient()
@@ -251,7 +303,7 @@ export type BlackFridayBundleInput = {
 export async function saveBlackFridayBundle(
   input: BlackFridayBundleInput,
 ): Promise<BlackFridayActionResult> {
-  const guardResult = await guard("Обнови комплект за Черния петък");
+  const guardResult = await guard("Обнови комплект в кампанията");
   if (!guardResult.ok) return guardResult;
 
   try {
@@ -330,7 +382,7 @@ export async function saveBlackFridayBundle(
 }
 
 export async function deleteBlackFridayBundle(id: string): Promise<BlackFridayActionResult> {
-  const guardResult = await guard("Изтрий комплект за Черния петък");
+  const guardResult = await guard("Изтрий комплект от кампанията");
   if (!guardResult.ok) return guardResult;
   if (!UUID_RE.test(id)) return { ok: false, message: "Невалиден комплект." };
   const { error } = await getAdminClient().from("black_friday_bundles").delete().eq("id", id);

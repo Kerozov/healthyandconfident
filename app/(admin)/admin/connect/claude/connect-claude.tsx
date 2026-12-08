@@ -14,7 +14,7 @@ const GRANTS = [
   "абонати, групи, статуси и импорт",
   "форми, въпросници и отговори",
   "статии, съдържание на сайта, програми и продукти",
-  "Black Friday, плащания, Zoom, Meta, Launchify и екипа",
+  "Black Friday и Коледа, плащания, Zoom, Meta, Launchify и екипа",
 ];
 
 export function ConnectClaudeForm({

@@ -51,6 +51,97 @@ export type LegalPageCopy = {
   sections: LegalSection[];
 };
 
+export type CampaignDictionary = {
+  eyebrow: string;
+  title: string;
+  /** Second line of the headline, set apart in the Christmas hero. */
+  titleAccent?: string;
+  subtitle: string;
+  includedLabel: string;
+  wasLabel: string;
+  deadlineLabel: string;
+  countdownLabel: string;
+  /** Days, hours, minutes, seconds — under the countdown digits. */
+  countdownUnits: [string, string, string, string];
+  bundlesTitle: string;
+  bundlesText: string;
+  offersTitle: string;
+  offersText: string;
+  savingsLabel: string;
+  separatelyLabel: string;
+  buyCta: string;
+  bundleCta: string;
+  detailsLink: string;
+  comingSoonText: string;
+  emptyText: string;
+  guaranteeTitle: string;
+  guaranteeText: string;
+  earlyAccessEyebrow: string;
+  earlyAccessTitle: string;
+  earlyAccessText: string;
+  earlyAccessCta: string;
+  endedText: string;
+  faqTitle: string;
+  faq: FaqItem[];
+  /** Site-wide popup that sends readers of any page to the offers. */
+  popup: {
+    eyebrow: string;
+    title: string;
+    text: string;
+    countdownLabel: string;
+    cta: string;
+    dismiss: string;
+    close: string;
+  };
+  /** Bar pinned above the site header for the whole campaign. */
+  bar: {
+    /** Used when the admin left the banner text empty. */
+    defaultText: string;
+    cta: string;
+    endsIn: string;
+    startsIn: string;
+    /** Short days, hours, minutes, seconds for the one-line countdown. */
+    units: [string, string, string, string];
+  };
+};
+
+/** Copy only the Christmas page shows, next to the shared campaign copy in `christmas`. */
+/** Santa's sleigh: one item at a lower price, held for a few minutes from the moment it appears. */
+export type SantaDictionary = {
+  eyebrow: string;
+  text: string;
+  /** Before the struck-through regular price. */
+  instead: string;
+  timerLabel: string;
+  /** {minutes} is replaced. */
+  note: string;
+  buy: string;
+  minimize: string;
+  open: string;
+  dismiss: string;
+};
+
+export type ChristmasPageDictionary = {
+  /** What the programs give, in one row under the hero. */
+  perks: string[];
+  portraitAlt: string;
+  /** Small word over the biggest discount on the hanging tag („до“ −44%). */
+  upTo: string;
+  letterGreeting: string;
+  letterParagraphs: string[];
+  letterClosing: string;
+  letterSignature: string;
+  letterRole: string;
+  resultsTitle: string;
+  resultsNote: string;
+  /** Centre and ring of the guarantee seal. */
+  sealNumber: string;
+  sealUnit: string;
+  sealRing: string;
+  finalTitle: string;
+  finalAccent: string;
+};
+
 export type Dictionary = {
   meta: {
     title: string;
@@ -246,55 +337,8 @@ export type Dictionary = {
     resubscribeHint: string;
     backHome: string;
   };
-  blackFriday: {
-    eyebrow: string;
-    title: string;
-    subtitle: string;
-    includedLabel: string;
-    wasLabel: string;
-    deadlineLabel: string;
-    countdownLabel: string;
-    /** Days, hours, minutes, seconds — under the countdown digits. */
-    countdownUnits: [string, string, string, string];
-    bundlesTitle: string;
-    bundlesText: string;
-    offersTitle: string;
-    offersText: string;
-    savingsLabel: string;
-    separatelyLabel: string;
-    buyCta: string;
-    bundleCta: string;
-    detailsLink: string;
-    comingSoonText: string;
-    emptyText: string;
-    guaranteeTitle: string;
-    guaranteeText: string;
-    earlyAccessEyebrow: string;
-    earlyAccessTitle: string;
-    earlyAccessText: string;
-    earlyAccessCta: string;
-    endedText: string;
-    faqTitle: string;
-    faq: FaqItem[];
-    /** Site-wide popup that sends readers of any page to the offers. */
-    popup: {
-      eyebrow: string;
-      title: string;
-      text: string;
-      countdownLabel: string;
-      cta: string;
-      dismiss: string;
-      close: string;
-    };
-    /** Bar pinned above the site header for the whole campaign. */
-    bar: {
-      /** Used when the admin left the banner text empty. */
-      defaultText: string;
-      cta: string;
-      endsIn: string;
-      startsIn: string;
-      /** Short days, hours, minutes, seconds for the one-line countdown. */
-      units: [string, string, string, string];
-    };
-  };
+  blackFriday: CampaignDictionary;
+  christmas: CampaignDictionary;
+  christmasPage: ChristmasPageDictionary;
+  santa: SantaDictionary;
 };

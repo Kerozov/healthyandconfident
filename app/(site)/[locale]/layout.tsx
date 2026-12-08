@@ -33,7 +33,9 @@ import { getSiteQuestionnaireCta } from "@/lib/site/questionnaire-cta-data";
 import { navItemsWithQuestionnaire, questionnaireCtaForLocale } from "@/lib/site/questionnaire-cta";
 import { getBlackFridayConfig } from "@/lib/black-friday/config";
 import { blackFridayHref, blackFridayPhase } from "@/lib/site/black-friday-phase";
+import { campaignTheme } from "@/lib/site/campaign-theme";
 import { BlackFridayPopup } from "@/components/site/black-friday-popup";
+import { SantaDrop } from "@/components/site/campaign/santa-drop";
 
 export function generateStaticParams() {
   return locales.map((locale) => ({ locale }));
@@ -112,18 +114,21 @@ export default async function SiteLayout({
     blackFriday !== null &&
     blackFridayPhase(blackFriday) !== "off" &&
     blackFridayPhase(blackFriday) !== "ended";
+  const campaign = blackFriday ? campaignTheme(blackFriday) : "black_friday";
+  const campaignCopy = campaign === "christmas" ? dict.christmas : dict.blackFriday;
   // Only what the bar shows: the row also holds the secret early-access key.
   const blackFridayBar = blackFridayOn
     ? {
         data: {
           text:
             (l === "bg" ? blackFriday.banner_text_bg : blackFriday.banner_text_en)?.trim() ||
-            dict.blackFriday.bar.defaultText,
+            campaignCopy.bar.defaultText,
           href: blackFridayHref(blackFriday, l),
           startsAt: blackFriday.early_access_deadline ?? null,
           endsAt: blackFriday.deadline ?? null,
+          theme: campaign,
         },
-        copy: dict.blackFriday.bar,
+        copy: campaignCopy.bar,
       }
     : null;
   const navItems = navItemsWithQuestionnaire(
@@ -173,12 +178,15 @@ export default async function SiteLayout({
                 label={dict.contact.messengerText}
               />
             )}
+            {/* First: when Santa is on, the sleigh claims the visit's one auto popup before the others. */}
+            {blackFridayOn && <SantaDrop locale={l} copy={dict.santa} />}
             {/* Before <Popup>: during the campaign the offer takes the visit's one auto popup. */}
             {blackFridayOn && (
               <BlackFridayPopup
                 locale={l}
                 href={blackFridayHref(blackFriday, l)}
-                copy={{ ...dict.blackFriday.popup, units: dict.blackFriday.countdownUnits }}
+                theme={campaign}
+                copy={{ ...campaignCopy.popup, units: campaignCopy.countdownUnits }}
               />
             )}
             <Popup locale={l} />

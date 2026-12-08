@@ -1244,7 +1244,7 @@ export const MCP_SIGNATURES: Record<string, McpSignature> = {
     "params": [
       {
         "name": "input",
-        "type": "{ enabled: boolean; deadline?: string; early_access_deadline?: string; early_access_form_slug?: string; banner_text_bg?: string; banner_text_en?: string; banner_href?: string; purchase_segment_key?: null | string }",
+        "type": "{ enabled: boolean; deadline?: string; early_access_deadline?: string; early_access_form_slug?: string; banner_text_bg?: string; banner_text_en?: string; banner_href?: string; purchase_segment_key?: null | string; theme?: 'black_friday' | 'christmas'; /** Santa gift. Omitted fields keep their stored values. */ santa_enabled?: boolean; santa_item_key?: null | string; santa_price?: null | number; santa_minutes?: number; santa_delay_seconds?: number }",
         "optional": false
       }
     ],

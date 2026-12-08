@@ -30,6 +30,13 @@ import {
 import { Card, Field, Input, Select, Textarea } from "@/components/admin/fields";
 import { AdminButton, Alert } from "@/components/admin/ui";
 import { formatCents } from "@/lib/site/price-format";
+import {
+  CAMPAIGN_PATH,
+  CAMPAIGN_THEMES,
+  CAMPAIGN_THEME_LABEL,
+  campaignTheme,
+  isCampaignTheme,
+} from "@/lib/site/campaign-theme";
 
 const KIND_LABEL: Record<BlackFridayItemKind, string> = {
   product: "Оферта",
@@ -147,10 +154,12 @@ function ItemOptions({
 
 function CampaignEditor({
   config,
+  items,
   purchaseGroups,
   siteOrigin,
 }: {
   config: SiteBlackFridayConfig | null;
+  items: BlackFridayAdminItem[];
   purchaseGroups: BlackFridayAdminData["purchaseGroups"];
   siteOrigin: string;
 }) {
@@ -169,7 +178,14 @@ function CampaignEditor({
       config?.banner_text_en ?? "Black Friday: menus and programs up to −50% until 30.11",
     banner_href: config?.banner_href ?? "/black-friday",
     purchase_segment_key: config?.purchase_segment_key ?? "",
+    theme: campaignTheme(config),
+    santa_enabled: config?.santa_enabled ?? false,
+    santa_item_key: config?.santa_item_key ?? "",
+    santa_price: config?.santa_price != null ? String(Number(config.santa_price)) : "",
+    santa_minutes: String(config?.santa_minutes ?? 5),
+    santa_delay_seconds: String(config?.santa_delay_seconds ?? 10),
   });
+  const santaItem = items.find((item) => item.key === form.santa_item_key);
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -177,7 +193,7 @@ function CampaignEditor({
   }
 
   const earlyLink = config?.early_access_key
-    ? `${siteOrigin}/bg/black-friday?early=${config.early_access_key}`
+    ? `${siteOrigin}/bg${CAMPAIGN_PATH[form.theme]}?early=${config.early_access_key}`
     : "";
 
   return (
@@ -190,6 +206,25 @@ function CampaignEditor({
         />
         Кампанията е активна (показва страницата и лентата)
       </label>
+
+      <Field
+        htmlFor="campaign-theme"
+        label="Визия на кампанията"
+        hint="Сменя страницата, лентата, бутона в менюто и popup-а. Отстъпките и комплектите са общи."
+      >
+        <Select
+          id="campaign-theme"
+          value={form.theme}
+          onChange={(e) => {
+            if (isCampaignTheme(e.target.value)) set("theme", e.target.value);
+          }}
+          disabled={pending}
+        >
+          {CAMPAIGN_THEMES.map((theme) => (
+            <option key={theme} value={theme}>{CAMPAIGN_THEME_LABEL[theme]}</option>
+          ))}
+        </Select>
+      </Field>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
@@ -249,7 +284,7 @@ function CampaignEditor({
       <Field
         htmlFor="black-friday-purchase-group"
         label="Обща група след покупка"
-        hint="След успешно плащане на оферта или комплект от „Черен петък“ контактът влиза и в тази група."
+        hint="След успешно плащане на оферта или комплект от кампанията контактът влиза и в тази група."
       >
         <Select
           id="black-friday-purchase-group"
@@ -263,6 +298,65 @@ function CampaignEditor({
           ))}
         </Select>
       </Field>
+
+      <div className="space-y-4 rounded-xl border border-forest-100 p-4">
+        <h3 className="text-sm font-semibold">Дядо Коледа</h3>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={form.santa_enabled}
+            onChange={(e) => set("santa_enabled", e.target.checked)}
+          />
+          Шейната носи подарък (само при коледна тема)
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field htmlFor="santa-item" label="Продукт">
+            <Select
+              id="santa-item"
+              value={form.santa_item_key}
+              onChange={(e) => set("santa_item_key", e.target.value)}
+              disabled={pending}
+            >
+              <option value="">Избери продукт</option>
+              <ItemOptions items={items} exclude={new Set()} />
+            </Select>
+          </Field>
+          <Field
+            label="Цена на подаръка (€)"
+            hint={santaItem?.regularCents != null ? `Обикновена цена: ${eur(santaItem.regularCents)}` : undefined}
+          >
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              value={form.santa_price}
+              onChange={(e) => set("santa_price", e.target.value)}
+            />
+          </Field>
+          <Field label="Минути валидност">
+            <Input
+              type="number"
+              min="1"
+              max="1440"
+              value={form.santa_minutes}
+              onChange={(e) => set("santa_minutes", e.target.value)}
+            />
+          </Field>
+          <Field label="Секунди до появата">
+            <Input
+              type="number"
+              min="0"
+              max="120"
+              value={form.santa_delay_seconds}
+              onChange={(e) => set("santa_delay_seconds", e.target.value)}
+            />
+          </Field>
+        </div>
+        <p className="text-xs text-forest-700">
+          Шейната минава веднъж на посетител след {form.santa_delay_seconds} секунди. Цената важи{" "}
+          {form.santa_minutes} минути от появата и не се връща при презареждане.
+        </p>
+      </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <AdminButton
@@ -278,6 +372,12 @@ function CampaignEditor({
                 banner_text_en: form.banner_text_en,
                 banner_href: form.banner_href,
                 purchase_segment_key: form.purchase_segment_key || null,
+                theme: form.theme,
+                santa_enabled: form.santa_enabled,
+                santa_item_key: form.santa_item_key || null,
+                santa_price: form.santa_price.trim() ? Number(form.santa_price.replace(",", ".")) : null,
+                santa_minutes: Number(form.santa_minutes),
+                santa_delay_seconds: Number(form.santa_delay_seconds),
               }),
             )
           }
@@ -397,7 +497,7 @@ function DiscountRow({
           variant="danger"
           disabled={pending}
           onClick={() => {
-            if (!window.confirm("Махаш отстъпката от Черния петък. Продължаваме?")) return;
+            if (!window.confirm("Махаш отстъпката от кампанията. Продължаваме?")) return;
             run(() => deleteBlackFridayDiscount(discount.item_key), "Махната");
           }}
         >
@@ -759,7 +859,7 @@ export function BlackFridayManager({
 
   return (
     <div className="space-y-6">
-      <CampaignEditor config={config} purchaseGroups={purchaseGroups} siteOrigin={siteOrigin} />
+      <CampaignEditor config={config} items={items} purchaseGroups={purchaseGroups} siteOrigin={siteOrigin} />
 
       {tablesError ? (
         <Alert variant="warning">

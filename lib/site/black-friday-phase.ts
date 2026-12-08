@@ -1,3 +1,4 @@
+import { campaignPath } from "@/lib/site/campaign-theme";
 import type { SiteBlackFridayConfig } from "@/lib/supabase/types";
 
 /**
@@ -42,8 +43,8 @@ export function blackFridayOffersOpen(
   return Boolean(key) && earlyKey?.trim() === key;
 }
 
-/** Where the banner and the popup send visitors: the admin link, or the offers page. */
+/** Where the banner and the popup send visitors: the admin link, or the offers page of the campaign's theme. */
 export function blackFridayHref(config: SiteBlackFridayConfig, locale: string): string {
-  const href = config.banner_href?.trim() || "/black-friday";
+  const href = campaignPath(config);
   return href.startsWith("/") ? `/${locale}${href}` : href;
 }

@@ -5,11 +5,14 @@ import type { Locale } from "@/i18n/config";
 import { publicSiteOrigin } from "@/lib/site";
 import { getStripe } from "@/lib/stripe/server";
 import { getBlackFridayConfig } from "@/lib/black-friday/config";
+import { CAMPAIGN_PATH, campaignTheme } from "@/lib/site/campaign-theme";
 import { blackFridayOffersOpen } from "@/lib/site/black-friday-phase";
 import {
   getBlackFridayBundleOffers,
   getBlackFridayOffers,
 } from "@/lib/black-friday/offers";
+import { getSantaOffer } from "@/lib/black-friday/santa";
+import { readSantaToken } from "@/lib/black-friday/santa-token";
 import { BLACK_FRIDAY_METADATA } from "@/lib/black-friday/pricing";
 import {
   trackingMetadata,
@@ -23,6 +26,9 @@ export type BlackFridayCheckoutTarget = {
   bundleId?: string;
   /** The early-access key from the page URL, before the public start. */
   earlyKey?: string;
+  /** The Santa gift: the price and item come from the config, the timer from the signed cookie. */
+  santa?: boolean;
+  santaToken?: string | null;
 };
 
 type CheckoutLine = {
@@ -35,8 +41,8 @@ type CheckoutLine = {
 function unavailable(locale: Locale): Error {
   return new Error(
     locale === "en"
-      ? "This Black Friday offer is no longer available."
-      : "Тази оферта за Черния петък вече не е налична.",
+      ? "This offer is no longer available."
+      : "Тази оферта вече не е налична.",
   );
 }
 
@@ -57,7 +63,28 @@ export async function createBlackFridayCheckoutSession(
 
   let lines: CheckoutLine[];
   let bundleId = "";
-  if (target.bundleId) {
+  let santa = false;
+  if (target.santa) {
+    const offer = await getSantaOffer(locale);
+    const token = readSantaToken(target.santaToken);
+    // A minute of grace: the visitor may be on the Stripe page when the timer runs out.
+    if (!offer || !token || token.exp + 60_000 <= Date.now()) {
+      throw new Error(
+        locale === "en"
+          ? "Santa's gift has expired."
+          : "Подаръкът от Дядо Коледа вече изтече.",
+      );
+    }
+    santa = true;
+    lines = [
+      {
+        key: offer.itemKey,
+        priceId: offer.priceId,
+        stripeProductId: offer.stripeProductId,
+        amountCents: offer.santaCents,
+      },
+    ];
+  } else if (target.bundleId) {
     const bundle = (await getBlackFridayBundleOffers(locale)).find(
       (candidate) => candidate.id === target.bundleId,
     );
@@ -102,7 +129,7 @@ export async function createBlackFridayCheckoutSession(
       quantity: 1,
     })),
     success_url: `${origin}/${locale}?checkout=success`,
-    cancel_url: `${origin}/${locale}/black-friday`,
+    cancel_url: `${origin}/${locale}${CAMPAIGN_PATH[campaignTheme(config)]}`,
     locale: locale === "bg" ? "bg" : "en",
     metadata: {
       [BLACK_FRIDAY_METADATA]: "1",
@@ -111,6 +138,7 @@ export async function createBlackFridayCheckoutSession(
       // The regular prices, so purchase rows and reports name the real product.
       bf_prices: lines.map((line) => line.priceId).join(","),
       ...(bundleId ? { bf_bundle: bundleId } : {}),
+      ...(santa ? { bf_santa: "1" } : {}),
       stripe_product_ids: lines.map((line) => line.stripeProductId).join(","),
       locale,
       ...(contactId ? { contact_id: contactId } : {}),

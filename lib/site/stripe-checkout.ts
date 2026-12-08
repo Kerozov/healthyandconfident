@@ -84,7 +84,7 @@ type CheckoutRequest = {
   productIds?: string[];
   guideIds?: string[];
   placementKey?: string;
-  blackFriday?: { itemKey?: string; bundleId?: string; earlyKey?: string };
+  blackFriday?: { itemKey?: string; bundleId?: string; santa?: boolean; earlyKey?: string };
 };
 
 /**
@@ -146,11 +146,11 @@ export async function startPlacementCheckout(
 
 /** A Black Friday offer — the server re-prices it, the browser only names it. */
 export async function startBlackFridayCheckout(
-  target: { itemKey?: string; bundleId?: string },
+  target: { itemKey?: string; bundleId?: string; santa?: boolean },
   locale: Locale,
   earlyKey?: string,
 ): Promise<void> {
-  const id = target.bundleId ?? target.itemKey ?? "black-friday";
+  const id = target.bundleId ?? target.itemKey ?? (target.santa ? "santa" : "black-friday");
   await startCheckout({ blackFriday: { ...target, earlyKey } }, [id], locale);
 }
 

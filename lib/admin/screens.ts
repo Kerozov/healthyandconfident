@@ -34,9 +34,9 @@ export const ADMIN_SCREEN_GROUPS = [
       },
       {
         key: "bundles",
-        label: "Черен петък",
+        label: "Черен петък и Коледа",
         href: "/admin/bundles",
-        description: "Черен петък - отстъпки, комплекти и срокове на кампанията",
+        description: "Черен петък и Коледа - отстъпки, комплекти и срокове на кампанията",
       },
       {
         key: "popup",

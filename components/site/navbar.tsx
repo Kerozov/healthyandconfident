@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X, Leaf, ChevronDown, ClipboardList, BadgePercent } from "lucide-react";
+import { Menu, X, Leaf, ChevronDown, ClipboardList, BadgePercent, Gift } from "lucide-react";
 import { localeSwitchHref, type Locale } from "@/i18n/config";
 import type { NavItem } from "@/i18n/types";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -12,6 +12,8 @@ import { OpenMenuNavAnchor } from "@/components/site/open-menu-nav-link";
 import { Container } from "@/components/ui/container";
 import { siteConfig } from "@/lib/site";
 import { cn } from "@/lib/utils";
+import { CAMPAIGN_NAV_LABEL, type CampaignTheme } from "@/lib/site/campaign-theme";
+import { CAMPAIGN_CLASSES } from "@/components/site/campaign/theme-classes";
 
 const PRIMARY_NAV = new Set(["#programs", "#results", "#about", "#contact"]);
 
@@ -35,6 +37,7 @@ function closeParentDetails(event: { currentTarget: HTMLElement }) {
 function BlackFridayNavLink({
   href,
   label,
+  theme,
   current,
   onClick,
   className,
@@ -42,18 +45,22 @@ function BlackFridayNavLink({
 }: {
   href: string;
   label: string;
+  theme: CampaignTheme;
   current: boolean;
   onClick?: () => void;
   className?: string;
   iconClassName?: string;
 }) {
+  const classes = CAMPAIGN_CLASSES[theme];
+  const Icon = theme === "christmas" ? Gift : BadgePercent;
   return (
     <Link
       href={href}
       onClick={onClick}
       aria-current={current ? "page" : undefined}
       className={cn(
-        "animate-bf-glow relative isolate inline-flex shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full border border-coral-500/70 bg-black font-bold uppercase tracking-wide text-white transition-colors hover:bg-forest-900",
+        "relative isolate inline-flex shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full border font-bold uppercase tracking-wide text-white transition-colors",
+        classes.navPill,
         className,
       )}
     >
@@ -62,11 +69,11 @@ function BlackFridayNavLink({
         aria-hidden
       />
       <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-coral-400 opacity-80 motion-reduce:animate-none" />
-        <span className="relative inline-flex h-2 w-2 rounded-full bg-coral-500" />
+        <span className={cn("absolute inline-flex h-full w-full animate-ping rounded-full opacity-80 motion-reduce:animate-none", classes.navPing)} />
+        <span className={cn("relative inline-flex h-2 w-2 rounded-full", classes.navDot)} />
       </span>
       {label}
-      <BadgePercent className={cn("h-4 w-4 shrink-0 text-gold-400", iconClassName)} aria-hidden />
+      <Icon className={cn("h-4 w-4 shrink-0", classes.navIcon, iconClassName)} aria-hidden />
     </Link>
   );
 }
@@ -83,7 +90,7 @@ export function Navbar({
   items: NavItem[];
   cta: string;
   /** Link to the offers while the campaign runs; the menu then shows the Black Friday button. */
-  blackFriday?: { href: string } | null;
+  blackFriday?: { href: string; theme: CampaignTheme } | null;
   className?: string;
   spacerClassName?: string;
 }) {
@@ -111,7 +118,9 @@ export function Navbar({
   const switchHref = localeSwitchHref(pathname, other);
   const freeMenuLabel = locale === "bg" ? "Безплатно меню" : "Free menu";
   const shortCta = locale === "bg" ? "Програми" : "Programs";
-  const blackFridayLabel = locale === "bg" ? "Черен петък" : "Black Friday";
+  const blackFridayLabel = blackFriday
+    ? CAMPAIGN_NAV_LABEL[blackFriday.theme][locale === "bg" ? "bg" : "en"]
+    : "";
   const onBlackFridayPage = Boolean(blackFriday && pathname === blackFriday.href);
 
   return (
@@ -217,6 +226,7 @@ export function Navbar({
               <BlackFridayNavLink
                 href={blackFriday.href}
                 label={blackFridayLabel}
+                theme={blackFriday.theme}
                 current={onBlackFridayPage}
                 className="h-9 px-3.5 text-xs xl:text-[13px]"
               />
@@ -227,11 +237,13 @@ export function Navbar({
             >
               {other}
             </Link>
+            {/* During a campaign its button takes this slot: with both, the menu
+                links no longer fit and slide over the logo. */}
             <OpenMenuButton
               source="nav-header"
               size="sm"
               variant="outline"
-              className="hidden rounded-full px-3 text-xs xl:inline-flex"
+              className={cn("hidden rounded-full px-3 text-xs", !blackFriday && "xl:inline-flex")}
             >
               {freeMenuLabel}
             </OpenMenuButton>
@@ -251,6 +263,7 @@ export function Navbar({
               <BlackFridayNavLink
                 href={blackFriday.href}
                 label={blackFridayLabel}
+                theme={blackFriday.theme}
                 current={onBlackFridayPage}
                 onClick={() => setOpen(false)}
                 className="h-8 px-2.5 text-[11px] sm:h-9 sm:px-3.5 sm:text-xs"
@@ -277,6 +290,7 @@ export function Navbar({
                 <BlackFridayNavLink
                   href={blackFriday.href}
                   label={blackFridayLabel}
+                  theme={blackFriday.theme}
                   current={onBlackFridayPage}
                   onClick={() => setOpen(false)}
                   className="mb-1.5 w-full justify-center rounded-xl px-3 py-3.5 text-base"
