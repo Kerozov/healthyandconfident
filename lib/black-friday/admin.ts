@@ -10,6 +10,7 @@ import type {
 } from "@/lib/supabase/types";
 import { getAdminBlackFridayConfig } from "@/lib/black-friday/config";
 import {
+  blackFridayListPrice,
   blackFridayRegularCents,
   getBlackFridayCatalog,
   priceProblem,
@@ -44,10 +45,11 @@ export type BlackFridayAdminData = {
 
 /** One item with its price checked — shared by the screen and the save actions. */
 export async function adminItem(item: BlackFridayCatalogItem): Promise<BlackFridayAdminItem> {
-  const price = item.priceId ? await readBlackFridayPrice(item.priceId) : null;
+  const own = item.priceId ? await readBlackFridayPrice(item.priceId) : null;
   const problem = !item.available
     ? "скрит на сайта"
-    : priceProblem(price, Boolean(item.priceId));
+    : priceProblem(own, Boolean(item.priceId));
+  const price = own && !problem ? await blackFridayListPrice(item.key, own) : own;
   return {
     key: item.key,
     kind: item.kind,

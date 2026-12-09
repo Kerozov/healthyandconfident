@@ -42,6 +42,19 @@ const REGULAR_CENTS_OVERRIDES: Record<string, number> = {
   [blackFridayItemKey("program", `${KUHNYA_PLACEMENT_KEY}_pricing_0`)]: KUHNYA_OLD_PRICE * 100,
 };
 
+/**
+ * The Stripe price an item is discounted from, when it is not the price its
+ * own buttons charge. „21 дни“ sells for 69 € from its page; its full price is
+ * the separate Stripe product at 152 €. The Christmas page and Santa's gift
+ * show that 152 € as the regular price and charge their discounted amount to
+ * that product. Access still follows the programme's own price (`priceId`),
+ * so buyers join the same groups as from its page.
+ */
+const LIST_PRICE_OVERRIDES: Record<string, string> = {
+  [blackFridayItemKey("program", "product_po-stroyni-i-shtastlivi_pricing_0")]:
+    "price_1UkXduLOu83O9vOxarMj42NM",
+};
+
 /** The regular price of an item: its Stripe amount, or the override above when higher. */
 export function blackFridayRegularCents(itemKey: string, stripeCents: number): number {
   return Math.max(stripeCents, REGULAR_CENTS_OVERRIDES[itemKey] ?? 0);
@@ -126,16 +139,32 @@ export function priceProblem(price: BlackFridayPrice | null, hasPriceId: boolean
   return null;
 }
 
+/**
+ * The price an item is discounted from: its list price above when that reads
+ * from Stripe and is higher, otherwise the item's own price.
+ */
+export async function blackFridayListPrice(
+  itemKey: string,
+  price: BlackFridayPrice,
+): Promise<BlackFridayPrice> {
+  const listPriceId = LIST_PRICE_OVERRIDES[itemKey];
+  if (!listPriceId) return price;
+  const list = await readBlackFridayPrice(listPriceId);
+  if (!list || priceProblem(list, true) || list.unitAmount <= price.unitAmount) return price;
+  return list;
+}
+
 export async function priceCatalogItem(
   item: BlackFridayCatalogItem,
 ): Promise<PricedCatalogItem | null> {
   if (!item.priceId) return null;
   const price = await readBlackFridayPrice(item.priceId);
   if (priceProblem(price, true) || !price) return null;
+  const listed = await blackFridayListPrice(item.key, price);
   return {
     ...item,
-    regularCents: blackFridayRegularCents(item.key, price.unitAmount),
-    stripeProductId: price.stripeProductId,
+    regularCents: blackFridayRegularCents(item.key, listed.unitAmount),
+    stripeProductId: listed.stripeProductId,
   };
 }
 
