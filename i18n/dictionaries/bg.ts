@@ -665,11 +665,14 @@ export const bg: Dictionary = {
     text: "Шейната мина оттук и остави тази цена за теб.",
     instead: "вместо",
     timerLabel: "Цената е запазена за теб още",
-    note: "Важи {minutes} минути от появата на шейната.",
+    note: "Важи {minutes} минути, откакто отвори подаръка.",
     buy: "Вземи подаръка",
     minimize: "Скрий",
     open: "Подаръкът ти",
     dismiss: "Махни подаръка",
+    giftLabel: "Подарък за теб",
+    giftHint: "Натисни, за да го отвориш",
+    openGift: "Отвори подаръка",
   },
   christmasPage: {
     perks: [

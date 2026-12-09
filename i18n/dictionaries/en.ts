@@ -660,11 +660,14 @@ export const en: Dictionary = {
     text: "The sleigh passed by and left this price for you.",
     instead: "instead of",
     timerLabel: "Your price is held for",
-    note: "Valid for {minutes} minutes from when the sleigh appeared.",
+    note: "Valid for {minutes} minutes from when you opened the gift.",
     buy: "Take the gift",
     minimize: "Hide",
     open: "Your gift",
     dismiss: "Remove the gift",
+    giftLabel: "A gift for you",
+    giftHint: "Tap to open it",
+    openGift: "Open the gift",
   },
   christmasPage: {
     perks: [

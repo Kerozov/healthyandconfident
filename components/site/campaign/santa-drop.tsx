@@ -26,6 +26,10 @@ const SLOT = "santa";
  * The server cookie is what checkout trusts; this only saves a wait.
  */
 const STORAGE_KEY = `hc_santa_${new Date().getFullYear()}`;
+/** The sleigh has already dropped the present here; it waits unopened, so no second flight. */
+const DROPPED_KEY = `${STORAGE_KEY}_dropped`;
+/** The lid flies off and the light fades; matches xmas-lid-off and xmas-burst in globals.css. */
+const OPEN_MS = 950;
 const RETRY_MS = 1000;
 /** How long the visitor must leave forms and popups alone before the sleigh comes. */
 const QUIET_MS = 8000;
@@ -45,7 +49,7 @@ const FLIGHT_MS = 5800;
 const SKIP_PATH = /^\/(?:bg|en)\/(?:checkout|forms|unsubscribe)(?:\/|$)/;
 
 type Stored = { expiresAt: number; dismissed?: boolean };
-type Mode = "idle" | "flight" | "card" | "chip";
+type Mode = "idle" | "flight" | "gift" | "card" | "chip";
 
 function readStored(): Stored | null {
   try {
@@ -63,6 +67,23 @@ function writeStored(value: Stored) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
   } catch {
     // Private mode: the server cookie still holds the timer.
+  }
+}
+
+function wasDropped(): boolean {
+  try {
+    return localStorage.getItem(DROPPED_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function markDropped(on: boolean) {
+  try {
+    if (on) localStorage.setItem(DROPPED_KEY, "1");
+    else localStorage.removeItem(DROPPED_KEY);
+  } catch {
+    // Private mode: the visitor just sees the sleigh again.
   }
 }
 
@@ -105,6 +126,8 @@ export function SantaDrop({
   const [mode, setMode] = useState<Mode>("idle");
   const [offer, setOffer] = useState<SantaOfferPublic | null>(null);
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [fromGift, setFromGift] = useState(false);
   const [delaySeconds, setDelaySeconds] = useState<number | null>(null);
   const startedAt = useRef(0);
   const doneRef = useRef(false);
@@ -130,7 +153,10 @@ export function SantaDrop({
     const reset =
       process.env.NODE_ENV !== "production" &&
       new URLSearchParams(window.location.search).get("santa") === "reset";
-    if (reset) localStorage.removeItem(STORAGE_KEY);
+    if (reset) {
+      localStorage.removeItem(STORAGE_KEY);
+      markDropped(false);
+    }
     // Closed for good, or its time is up: the server would only say the same.
     const stored = readStored();
     if (stored && (stored.dismissed || stored.expiresAt <= Date.now())) return;
@@ -152,6 +178,13 @@ export function SantaDrop({
       .then((r) => (r.ok ? (r.json() as Promise<SantaStatus>) : null))
       .then((status) => {
         if (status?.state === "ready") {
+          if (wasDropped()) {
+            // The present was dropped on an earlier page and never opened: show it, no sleigh, no popup slot.
+            doneRef.current = true;
+            releaseAutoPopup(SLOT);
+            setMode("gift");
+            return;
+          }
           setDelaySeconds(status.delaySeconds);
           return;
         }
@@ -163,6 +196,7 @@ export function SantaDrop({
           return;
         }
         releaseAutoPopup(SLOT);
+        markDropped(false);
         if (status?.state === "expired") writeStored({ expiresAt: 1 });
       })
       .catch(() => {
@@ -203,25 +237,12 @@ export function SantaDrop({
       }
       doneRef.current = true;
       if (!takeAutoPopup(SLOT)) return;
-      fetch("/api/christmas/santa", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ locale }),
-        cache: "no-store",
-      })
-        .then((r) => (r.ok ? (r.json() as Promise<SantaStatus>) : null))
-        .then((status) => {
-          if (status?.state !== "new" && status?.state !== "active") {
-            releaseAutoPopup(SLOT);
-            return;
-          }
-          hold(status);
-          const still = window.matchMedia(
-            "(prefers-reduced-motion: reduce)",
-          ).matches;
-          setMode(status.state === "new" && !still ? "flight" : "card");
-        })
-        .catch(() => releaseAutoPopup(SLOT));
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        markDropped(true);
+        setMode("gift");
+      } else {
+        setMode("flight");
+      }
     };
     const wait = Math.max(
       0,
@@ -233,18 +254,52 @@ export function SantaDrop({
 
   useEffect(() => {
     if (mode !== "flight") return;
-    // If she started typing or opened a popup during the flight, the gift waits in the corner instead of covering it.
-    const t = window.setTimeout(
-      () => setMode(busy() ? "chip" : "card"),
-      FLIGHT_MS,
-    );
+    // The present lands in the corner; it is small, so it can wait there without covering anything.
+    const t = window.setTimeout(() => {
+      markDropped(true);
+      setMode("gift");
+    }, FLIGHT_MS);
     return () => window.clearTimeout(t);
   }, [mode]);
 
-  const minimize = useCallback(() => setMode("chip"), []);
+  // The tap starts the claim (and with it the server's timer) while the lid comes off.
+  const openGift = useCallback(() => {
+    if (opening) return;
+    setOpening(true);
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animation = new Promise<void>((done) =>
+      window.setTimeout(done, still ? 0 : OPEN_MS),
+    );
+    const claim = fetch("/api/christmas/santa", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ locale }),
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? (r.json() as Promise<SantaStatus>) : null))
+      .catch(() => null);
+    Promise.all([animation, claim]).then(([, status]) => {
+      setOpening(false);
+      if (status?.state === "new" || status?.state === "active") {
+        hold(status);
+        setFromGift(true);
+        setMode("card");
+        return;
+      }
+      setMode("idle");
+      releaseAutoPopup(SLOT);
+      markDropped(false);
+    });
+  }, [opening, locale, hold]);
+
+  const minimize = useCallback(() => {
+    setFromGift(false);
+    setMode("chip");
+  }, []);
 
   const dismiss = useCallback(() => {
     if (expiresAt !== null) writeStored({ expiresAt, dismissed: true });
+    setFromGift(false);
     setMode("idle");
   }, [expiresAt]);
 
@@ -258,10 +313,13 @@ export function SantaDrop({
   }, [mode, minimize]);
 
   // Time's up: the gift simply goes away, card and chip alike.
-  if (mode === "idle" || !offer || expired || SKIP_PATH.test(pathname))
-    return null;
+  if (mode === "idle" || expired || SKIP_PATH.test(pathname)) return null;
 
   if (mode === "flight") return <Flight />;
+
+  if (mode === "gift") return <GiftBox opening={opening} onOpen={openGift} copy={copy} />;
+
+  if (!offer) return null;
 
   if (mode === "chip") {
     return (
@@ -271,7 +329,7 @@ export function SantaDrop({
           onClick={() => setMode("card")}
           className="flex items-center gap-3 rounded-full bg-xmas-800 py-1.5 pl-1.5 pr-5 text-cream shadow-[0_14px_34px_-10px_rgba(70,8,8,0.7)] ring-1 ring-tinsel-400/50 transition-colors hover:bg-xmas-700"
         >
-          <GiftBox size="sm" />
+          <GiftIcon size="sm" />
           <span className="text-left leading-tight">
             <span className="block text-xs font-medium text-cream/80">
               {copy.open}
@@ -300,6 +358,7 @@ export function SantaDrop({
       offer={offer}
       remaining={remaining}
       onMinimize={minimize}
+      fromGift={fromGift}
     />
   );
 }
@@ -310,12 +369,14 @@ function GiftCard({
   offer,
   remaining,
   onMinimize,
+  fromGift,
 }: {
   locale: Locale;
   copy: SantaDictionary;
   offer: SantaOfferPublic;
   remaining: number;
   onMinimize: () => void;
+  fromGift: boolean;
 }) {
   const titleId = useId();
   const money = (cents: number) => formatCents(cents, "eur", locale);
@@ -325,7 +386,10 @@ function GiftCard({
       role="dialog"
       aria-modal="false"
       aria-labelledby={titleId}
-      className="xmas-card-pop fixed inset-x-3 bottom-3 z-[100] sm:inset-x-auto sm:bottom-6 sm:left-6 sm:w-[23rem]"
+      className={cn(
+        fromGift ? "xmas-card-in" : "xmas-card-pop",
+        "fixed inset-x-3 bottom-3 z-[100] sm:inset-x-auto sm:bottom-6 sm:left-6 sm:w-[23rem]",
+      )}
     >
       <div className="relative overflow-hidden rounded-[1.75rem] bg-cream shadow-[0_34px_80px_-24px_rgba(70,8,8,0.6)] ring-1 ring-xmas-900/10">
         {/* The lid: wrapping paper, ribbon, bow. */}
@@ -413,8 +477,175 @@ function GiftCard({
   );
 }
 
+/** [dx, dy in px, size in px, colour] for the sparkles that fly out of the opening box. */
+const SPARKLES: Array<[number, number, number, string]> = [
+  [-46, -52, 7, "#e2cf9f"],
+  [-24, -74, 5, "#fff7e6"],
+  [0, -84, 8, "#e2cf9f"],
+  [26, -72, 5, "#1f5a40"],
+  [48, -50, 7, "#b3261b"],
+  [-58, -22, 5, "#fff7e6"],
+  [60, -26, 6, "#e2cf9f"],
+  [14, -58, 4, "#b3261b"],
+];
+
+/** The wrapped present waiting in the corner; a tap opens it. */
+function GiftBox({
+  opening,
+  onOpen,
+  copy,
+}: {
+  opening: boolean;
+  onOpen: () => void;
+  copy: SantaDictionary;
+}) {
+  const uid = useId().replace(/:/g, "");
+  const id = (name: string) => `${name}-${uid}`;
+  const ref = (name: string) => `url(#${id(name)})`;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={opening}
+      aria-busy={opening}
+      aria-label={copy.openGift}
+      className="xmas-present group fixed bottom-4 left-4 z-[60] flex flex-col items-center rounded-3xl p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tinsel-400 focus-visible:ring-offset-2 sm:bottom-6 sm:left-6"
+    >
+      <span className="xmas-present-in relative block">
+        <span
+          className={cn(
+            "relative block h-28 w-28 sm:h-32 sm:w-32",
+            !opening && "xmas-present-hop",
+          )}
+        >
+          <span
+            aria-hidden
+            className="xmas-present-glow pointer-events-none absolute -inset-5 rounded-full"
+            style={{
+              background:
+                "radial-gradient(circle, rgb(239 224 180 / 0.55) 0%, transparent 68%)",
+            }}
+          />
+          {opening && (
+            <>
+              <span
+                aria-hidden
+                className="xmas-burst pointer-events-none absolute z-10 left-1/2 top-[30%] -ml-16 -mt-16 h-32 w-32 rounded-full"
+                style={{
+                  background:
+                    "radial-gradient(circle, rgb(255 244 214) 0%, rgb(232 200 128 / 0.9) 28%, rgb(214 178 104 / 0.4) 50%, transparent 70%)",
+                }}
+              />
+              {SPARKLES.map(([dx, dy, size, color], i) => (
+                <span
+                  key={i}
+                  aria-hidden
+                  className="xmas-sparkle pointer-events-none absolute z-10 left-1/2 top-[30%]"
+                  style={
+                    {
+                      "--dx": `${dx * 1.3}px`,
+                      "--dy": `${dy * 1.3}px`,
+                      width: size * 2.4,
+                      height: size * 2.4,
+                      marginLeft: -size * 1.2,
+                      marginTop: -size * 1.2,
+                      background: color,
+                      clipPath:
+                        "polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%)",
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </>
+          )}
+          <svg
+            viewBox="0 0 120 120"
+            aria-hidden
+            className="relative block h-full w-full overflow-visible"
+          >
+            <defs>
+              <linearGradient id={id("body")} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#b3261b" />
+                <stop offset="1" stopColor="#6d150f" />
+              </linearGradient>
+              <linearGradient id={id("lid")} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#cc3a2c" />
+                <stop offset="1" stopColor="#a52318" />
+              </linearGradient>
+              <linearGradient id={id("gold")} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#efe0b4" />
+                <stop offset="1" stopColor="#b8a07a" />
+              </linearGradient>
+              <linearGradient id={id("goldDark")} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#c9ad74" />
+                <stop offset="1" stopColor="#8f7648" />
+              </linearGradient>
+              <pattern id={id("paper")} width="12" height="12" patternUnits="userSpaceOnUse">
+                <circle cx="3" cy="3" r="1.1" fill="#fff" opacity="0.22" />
+                <circle cx="9" cy="9" r="1.1" fill="#f3e2b0" opacity="0.3" />
+              </pattern>
+              <filter id={id("blur")} x="-30%" y="-100%" width="160%" height="300%">
+                <feGaussianBlur stdDeviation="2.5" />
+              </filter>
+            </defs>
+            <ellipse
+              cx="60"
+              cy="112"
+              rx="40"
+              ry="5"
+              fill="#000"
+              opacity="0.18"
+              filter={ref("blur")}
+            />
+            <g className={opening ? "xmas-present-shake" : undefined}>
+              {/* Box in dotted wrapping paper; the right face sits in shadow. */}
+              <rect x="18" y="52" width="84" height="56" rx="4" fill={ref("body")} />
+              <rect x="18" y="52" width="84" height="56" rx="4" fill={ref("paper")} />
+              <path
+                d="M74 52H98a4 4 0 0 1 4 4V104a4 4 0 0 1-4 4H74Z"
+                fill="#000"
+                opacity="0.16"
+              />
+              <rect x="18" y="72" width="84" height="10" fill={ref("gold")} />
+              <rect x="18" y="80.8" width="84" height="1.2" fill="#7a6440" opacity="0.45" />
+              <rect x="54" y="52" width="12" height="56" fill={ref("gold")} />
+              <rect x="64.8" y="52" width="1.2" height="56" fill="#7a6440" opacity="0.45" />
+              <g className={cn("xmas-lid", opening && "xmas-lid-off")}>
+                <rect x="12" y="38" width="96" height="18" rx="4" fill={ref("lid")} />
+                <rect x="12" y="38" width="96" height="18" rx="4" fill={ref("paper")} />
+                <rect x="15" y="39.5" width="90" height="2.5" rx="1.25" fill="#fff" opacity="0.22" />
+                <rect x="14" y="56" width="92" height="2.5" rx="1.25" fill="#000" opacity="0.28" />
+                <rect x="54" y="38" width="12" height="18" fill={ref("gold")} />
+                <rect x="64.8" y="38" width="1.2" height="18" fill="#7a6440" opacity="0.45" />
+                {/* Bow: two tails, two loops with their inner fold, a knot. */}
+                <path d="M57 38C52 44 47 50 44 57L50 55.5L53 60C55 52 58 45 60 40Z" fill={ref("goldDark")} />
+                <path d="M63 38C68 44 73 50 76 57L70 55.5L67 60C65 52 62 45 60 40Z" fill={ref("goldDark")} />
+                <path d="M60 36C50 21 29 16 29 29C29 40 48 41 60 36Z" fill={ref("gold")} />
+                <path d="M60 36C70 21 91 16 91 29C91 40 72 41 60 36Z" fill={ref("gold")} />
+                <path d="M58 35C50 27 38 24 37 30C36.5 35 48 37 58 35Z" fill={ref("goldDark")} opacity="0.75" />
+                <path d="M62 35C70 27 82 24 83 30C83.5 35 72 37 62 35Z" fill={ref("goldDark")} opacity="0.75" />
+                <g fill="none" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.2" strokeLinecap="round">
+                  <path d="M33 25C37 20 46 21 53 28" />
+                  <path d="M87 25C83 20 74 21 67 28" />
+                </g>
+                <rect x="54.5" y="30.5" width="11" height="10" rx="3.5" fill={ref("gold")} />
+                <rect x="54.5" y="30.5" width="11" height="10" rx="3.5" fill="none" stroke="#8f7648" strokeOpacity="0.5" />
+                <circle cx="58" cy="33.5" r="1.6" fill="#fff" opacity="0.45" />
+              </g>
+            </g>
+          </svg>
+        </span>
+      </span>
+      <span className="mt-1 block rounded-full bg-xmas-800 px-3.5 py-1.5 text-center leading-tight text-cream shadow-[0_10px_24px_-8px_rgba(70,8,8,0.7)] ring-1 ring-tinsel-400/50">
+        <span className="block text-sm font-bold">{copy.giftLabel}</span>
+        <span className="block text-[11px] text-cream/80">{copy.giftHint}</span>
+      </span>
+    </button>
+  );
+}
+
 /** A wrapped present: red paper, gold ribbon both ways, bow on top. */
-function GiftBox({ size }: { size: "sm" | "lg" }) {
+function GiftIcon({ size }: { size: "sm" | "lg" }) {
   return (
     <span
       aria-hidden
@@ -487,7 +718,7 @@ function Flight() {
         <div className="xmas-gift-x">
           <div className="xmas-gift-y">
             <div className="xmas-gift-wiggle">
-              <GiftBox size="lg" />
+              <GiftIcon size="lg" />
             </div>
           </div>
         </div>

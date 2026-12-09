@@ -119,6 +119,10 @@ export type SantaDictionary = {
   minimize: string;
   open: string;
   dismiss: string;
+  /** The wrapped present waiting in the corner. */
+  giftLabel: string;
+  giftHint: string;
+  openGift: string;
 };
 
 export type ChristmasPageDictionary = {
