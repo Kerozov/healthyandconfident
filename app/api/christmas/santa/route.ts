@@ -26,8 +26,8 @@ export async function GET(req: NextRequest) {
   // Without a signing secret the claim would fail: say so now rather than after the wait.
   if (!offer || !signSantaToken(Date.now())) return reply({ state: "off" });
   const token = readSantaToken(req.cookies.get(SANTA_COOKIE)?.value);
-  if (!token) return reply({ state: "ready", delaySeconds: offer.delaySeconds });
-  if (token.exp <= Date.now()) return reply({ state: "expired" });
+  // No claim yet, or the last one ran out: every visit gets the sleigh again.
+  if (!token || token.exp <= Date.now()) return reply({ state: "ready", delaySeconds: offer.delaySeconds });
   return reply({ state: "active", expiresAt: new Date(token.exp).toISOString(), remainingMs: token.exp - Date.now(), offer: publicOffer(offer) });
 }
 
@@ -38,10 +38,9 @@ export async function POST(req: NextRequest) {
 
   const now = Date.now();
   const token = readSantaToken(req.cookies.get(SANTA_COOKIE)?.value);
-  if (token) {
-    return token.exp > now
-      ? reply({ state: "active", expiresAt: new Date(token.exp).toISOString(), remainingMs: token.exp - Date.now(), offer: publicOffer(offer) })
-      : reply({ state: "expired" });
+  // A live claim keeps its timer; an expired one is simply replaced by a new claim.
+  if (token && token.exp > now) {
+    return reply({ state: "active", expiresAt: new Date(token.exp).toISOString(), remainingMs: token.exp - Date.now(), offer: publicOffer(offer) });
   }
 
   const exp = now + offer.minutes * 60_000;

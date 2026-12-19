@@ -31,7 +31,7 @@ const STORAGE_KEY = "hc_bf_popup";
 /** Opens after this long on a page, or earlier once the reader scrolls a third of it. */
 const OPEN_AFTER_MS = 5000;
 const OPEN_AT_SCROLL = 0.3;
-/** „Не сега“ hides it for a day; going to the offers hides it until the end. */
+/** „Не сега“ and going to the offers hide it for the rest of this visit only (sessionStorage): every new visit shows it again. */
 const SNOOZE_MS = 24 * 60 * 60 * 1000;
 const RETRY_MS = 4000;
 
@@ -40,7 +40,7 @@ const SKIP_PATH = /^\/(?:bg|en)\/(?:black-friday|christmas|checkout|forms|unsubs
 
 function hiddenUntil(key: string): number {
   try {
-    const value = Number(localStorage.getItem(key));
+    const value = Number(sessionStorage.getItem(key));
     return Number.isFinite(value) ? value : 0;
   } catch {
     return 0;
@@ -49,7 +49,7 @@ function hiddenUntil(key: string): number {
 
 function hideUntil(key: string, ms: number) {
   try {
-    localStorage.setItem(key, String(ms));
+    sessionStorage.setItem(key, String(ms));
   } catch {
     // Private mode: it simply shows again on the next visit.
   }

@@ -22,7 +22,8 @@ import { Bow, GiftTag } from "@/components/site/campaign/christmas-ornaments";
 
 const SLOT = "santa";
 /**
- * The claimed expiry, so a returning visitor gets the gift chip straight away.
+ * The claimed expiry for this visit (tab session), so a page reload gets the gift chip straight away.
+ * Kept in sessionStorage: a new visit to the site starts fresh and the sleigh comes again.
  * The server cookie is what checkout trusts; this only saves a wait.
  */
 const STORAGE_KEY = `hc_santa_${new Date().getFullYear()}`;
@@ -53,7 +54,7 @@ type Mode = "idle" | "flight" | "gift" | "card" | "chip";
 
 function readStored(): Stored | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const value = JSON.parse(raw) as Stored;
     return Number.isFinite(value?.expiresAt) ? value : null;
@@ -64,7 +65,7 @@ function readStored(): Stored | null {
 
 function writeStored(value: Stored) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
   } catch {
     // Private mode: the server cookie still holds the timer.
   }
@@ -72,7 +73,7 @@ function writeStored(value: Stored) {
 
 function wasDropped(): boolean {
   try {
-    return localStorage.getItem(DROPPED_KEY) !== null;
+    return sessionStorage.getItem(DROPPED_KEY) !== null;
   } catch {
     return false;
   }
@@ -80,8 +81,8 @@ function wasDropped(): boolean {
 
 function markDropped(on: boolean) {
   try {
-    if (on) localStorage.setItem(DROPPED_KEY, "1");
-    else localStorage.removeItem(DROPPED_KEY);
+    if (on) sessionStorage.setItem(DROPPED_KEY, "1");
+    else sessionStorage.removeItem(DROPPED_KEY);
   } catch {
     // Private mode: the visitor just sees the sleigh again.
   }
@@ -112,7 +113,7 @@ function useRemaining(expiresAt: number | null): number {
 }
 
 /**
- * Santa's sleigh crosses the screen once per visitor, drops a gift in the corner and the gift
+ * Santa's sleigh crosses the screen once per visit (every new visit to the site), drops a gift in the corner and the gift
  * opens into a card: one item at a lower price, held for a fixed number of minutes from that moment.
  */
 export function SantaDrop({
@@ -154,7 +155,7 @@ export function SantaDrop({
       process.env.NODE_ENV !== "production" &&
       new URLSearchParams(window.location.search).get("santa") === "reset";
     if (reset) {
-      localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(STORAGE_KEY);
       markDropped(false);
     }
     // Closed for good, or its time is up: the server would only say the same.
