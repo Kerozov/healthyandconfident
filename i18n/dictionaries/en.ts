@@ -742,7 +742,7 @@ export const en: Dictionary = {
     popup: {
       eyebrow: "Christmas prices",
       title: "The Christmas discounts are on",
-      text: "My programs and guides are at Christmas prices. Take a look and pick yours.",
+      text: "My programs and guides are at Christmas prices until the timer hits zero. Then prices go back up.",
       countdownLabel: "Ends in",
       cta: "See the Christmas offers",
       dismiss: "Not now",
