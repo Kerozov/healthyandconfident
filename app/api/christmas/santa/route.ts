@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   const token = readSantaToken(req.cookies.get(SANTA_COOKIE)?.value);
   // No claim yet, or the last one ran out: every visit gets the sleigh again.
   if (!token || token.exp <= Date.now()) return reply({ state: "ready", delaySeconds: offer.delaySeconds });
-  return reply({ state: "active", expiresAt: new Date(token.exp).toISOString(), remainingMs: token.exp - Date.now(), offer: publicOffer(offer) });
+  return reply({ state: "active", expiresAt: new Date(token.exp).toISOString(), remainingMs: token.exp - Date.now(), offer: publicOffer(offer), delaySeconds: offer.delaySeconds });
 }
 
 export async function POST(req: NextRequest) {

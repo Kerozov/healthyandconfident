@@ -21,14 +21,8 @@ import { BlackFridayBuyButton } from "@/components/site/black-friday/buy-button"
 import { Bow, GiftTag } from "@/components/site/campaign/christmas-ornaments";
 
 const SLOT = "santa";
-/**
- * The claimed expiry for this visit (tab session), so a page reload gets the gift chip straight away.
- * Kept in sessionStorage: a new visit to the site starts fresh and the sleigh comes again.
- * The server cookie is what checkout trusts; this only saves a wait.
- */
-const STORAGE_KEY = `hc_santa_${new Date().getFullYear()}`;
-/** The sleigh has already dropped the present here; it waits unopened, so no second flight. */
-const DROPPED_KEY = `${STORAGE_KEY}_dropped`;
+/** Used when the server does not say how long to wait. */
+const DEFAULT_DELAY_S = 10;
 /** The lid flies off and the light fades; matches xmas-lid-off and xmas-burst in globals.css. */
 const OPEN_MS = 950;
 const RETRY_MS = 1000;
@@ -49,44 +43,7 @@ const FLIGHT_MS = 5800;
 /** Payment and forms: nothing should fly over those. */
 const SKIP_PATH = /^\/(?:bg|en)\/(?:checkout|forms|unsubscribe)(?:\/|$)/;
 
-type Stored = { expiresAt: number; dismissed?: boolean };
 type Mode = "idle" | "flight" | "gift" | "card" | "chip";
-
-function readStored(): Stored | null {
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const value = JSON.parse(raw) as Stored;
-    return Number.isFinite(value?.expiresAt) ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeStored(value: Stored) {
-  try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value));
-  } catch {
-    // Private mode: the server cookie still holds the timer.
-  }
-}
-
-function wasDropped(): boolean {
-  try {
-    return sessionStorage.getItem(DROPPED_KEY) !== null;
-  } catch {
-    return false;
-  }
-}
-
-function markDropped(on: boolean) {
-  try {
-    if (on) sessionStorage.setItem(DROPPED_KEY, "1");
-    else sessionStorage.removeItem(DROPPED_KEY);
-  } catch {
-    // Private mode: the visitor just sees the sleigh again.
-  }
-}
 
 function clock(ms: number): string {
   const total = Math.ceil(ms / 1000);
@@ -113,8 +70,9 @@ function useRemaining(expiresAt: number | null): number {
 }
 
 /**
- * Santa's sleigh crosses the screen once per visit (every new visit to the site), drops a gift in the corner and the gift
- * opens into a card: one item at a lower price, held for a fixed number of minutes from that moment.
+ * Santa's sleigh crosses the screen on every page the visitor opens (after the set delay), drops a gift
+ * in the corner and the gift opens into a card: one item at a lower price, held for a fixed number of
+ * minutes from that moment. While a claimed price is still running, the sleigh leaves the timer chip instead.
  */
 export function SantaDrop({
   locale,
@@ -130,37 +88,33 @@ export function SantaDrop({
   const [opening, setOpening] = useState(false);
   const [fromGift, setFromGift] = useState(false);
   const [delaySeconds, setDelaySeconds] = useState<number | null>(null);
-  const startedAt = useRef(0);
-  const doneRef = useRef(false);
+  const expiresRef = useRef(0);
+  const modeRef = useRef<Mode>("idle");
   const lastBusy = useRef(0);
   const remaining = useRemaining(expiresAt);
   const expired = expiresAt !== null && remaining <= 0;
 
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
   const hold = useCallback(
     (status: Extract<SantaStatus, { expiresAt: string }>) => {
       const end = Date.now() + Math.max(0, status.remainingMs);
-      writeStored({ expiresAt: end });
+      expiresRef.current = end;
       setOffer(status.offer);
       setExpiresAt(end);
     },
     [],
   );
 
-  // Where this visitor stands: never seen it, holding a live price, or past it.
+  // Whether Santa is on, and whether this visitor already holds a running price.
   useEffect(() => {
-    startedAt.current = Date.now();
     if (isCtaPreviewPage()) return;
-    // Local testing only: ?santa=reset makes this browser a first-time visitor again.
+    // Local testing only: ?santa=reset forgets this browser's claim.
     const reset =
       process.env.NODE_ENV !== "production" &&
       new URLSearchParams(window.location.search).get("santa") === "reset";
-    if (reset) {
-      sessionStorage.removeItem(STORAGE_KEY);
-      markDropped(false);
-    }
-    // Closed for good, or its time is up: the server would only say the same.
-    const stored = readStored();
-    if (stored && (stored.dismissed || stored.expiresAt <= Date.now())) return;
     reserveAutoPopup(SLOT);
     const controller = new AbortController();
     const forget = reset
@@ -179,26 +133,16 @@ export function SantaDrop({
       .then((r) => (r.ok ? (r.json() as Promise<SantaStatus>) : null))
       .then((status) => {
         if (status?.state === "ready") {
-          if (wasDropped()) {
-            // The present was dropped on an earlier page and never opened: show it, no sleigh, no popup slot.
-            doneRef.current = true;
-            releaseAutoPopup(SLOT);
-            setMode("gift");
-            return;
-          }
           setDelaySeconds(status.delaySeconds);
           return;
         }
-        doneRef.current = true;
         if (status?.state === "active") {
-          // The gift is still waiting in the corner: keep the visit's popup slot for it.
           hold(status);
           setMode("chip");
+          setDelaySeconds(status.delaySeconds ?? DEFAULT_DELAY_S);
           return;
         }
         releaseAutoPopup(SLOT);
-        markDropped(false);
-        if (status?.state === "expired") writeStored({ expiresAt: 1 });
       })
       .catch(() => {
         if (controller.signal.aborted) return;
@@ -223,42 +167,39 @@ export function SantaDrop({
     };
   }, []);
 
-  // The sleigh comes after the visitor has been on the site for the set time, across page changes.
+  // The sleigh comes on every page: the set time after the page opened, once she is not busy.
   useEffect(() => {
-    if (delaySeconds === null || doneRef.current || SKIP_PATH.test(pathname))
-      return;
+    if (delaySeconds === null || SKIP_PATH.test(pathname)) return;
+    const pageStart = Date.now();
     let timer = 0;
+    let flown = false;
     const fly = () => {
-      if (doneRef.current) return;
+      if (flown) return;
+      // She is reading the open gift card: no flight over it on this page.
+      if (modeRef.current === "card" || modeRef.current === "flight") return;
       // A form or popup she is in comes first; the sleigh waits until she has been done with it for a while.
       if (busy()) lastBusy.current = Date.now();
       if (Date.now() - lastBusy.current < QUIET_MS) {
         timer = window.setTimeout(fly, RETRY_MS);
         return;
       }
-      doneRef.current = true;
       if (!takeAutoPopup(SLOT)) return;
+      flown = true;
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        markDropped(true);
-        setMode("gift");
+        setMode(expiresRef.current > Date.now() ? "chip" : "gift");
       } else {
         setMode("flight");
       }
     };
-    const wait = Math.max(
-      0,
-      delaySeconds * 1000 - (Date.now() - startedAt.current),
-    );
-    timer = window.setTimeout(fly, wait);
+    timer = window.setTimeout(fly, Math.max(0, delaySeconds * 1000 - (Date.now() - pageStart)));
     return () => window.clearTimeout(timer);
-  }, [delaySeconds, pathname, locale, hold]);
+  }, [delaySeconds, pathname]);
 
   useEffect(() => {
     if (mode !== "flight") return;
-    // The present lands in the corner; it is small, so it can wait there without covering anything.
+    // The present lands in the corner; with a price still running, the timer chip is shown instead.
     const t = window.setTimeout(() => {
-      markDropped(true);
-      setMode("gift");
+      setMode(expiresRef.current > Date.now() ? "chip" : "gift");
     }, FLIGHT_MS);
     return () => window.clearTimeout(t);
   }, [mode]);
@@ -289,7 +230,6 @@ export function SantaDrop({
       }
       setMode("idle");
       releaseAutoPopup(SLOT);
-      markDropped(false);
     });
   }, [opening, locale, hold]);
 
@@ -298,11 +238,11 @@ export function SantaDrop({
     setMode("chip");
   }, []);
 
+  // Hidden until the sleigh comes again on the next page.
   const dismiss = useCallback(() => {
-    if (expiresAt !== null) writeStored({ expiresAt, dismissed: true });
     setFromGift(false);
     setMode("idle");
-  }, [expiresAt]);
+  }, []);
 
   useEffect(() => {
     if (mode !== "card") return;
@@ -313,14 +253,14 @@ export function SantaDrop({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [mode, minimize]);
 
-  // Time's up: the gift simply goes away, card and chip alike.
-  if (mode === "idle" || expired || SKIP_PATH.test(pathname)) return null;
+  if (mode === "idle" || SKIP_PATH.test(pathname)) return null;
 
   if (mode === "flight") return <Flight />;
 
   if (mode === "gift") return <GiftBox opening={opening} onOpen={openGift} copy={copy} />;
 
-  if (!offer) return null;
+  // Time's up: the card and the chip go away; the next page brings a new gift.
+  if (!offer || expired) return null;
 
   if (mode === "chip") {
     return (
