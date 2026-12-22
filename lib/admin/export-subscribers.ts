@@ -1,9 +1,11 @@
 import * as XLSX from "xlsx";
 import type { InactiveSubscriber } from "@/app/(admin)/admin/actions";
-import type { ContactStatus, Segment, SegmentGroup, Subscriber } from "@/lib/supabase/types";
+import type { ContactStatus, EmailCampaign, Segment, SegmentGroup, Subscriber } from "@/lib/supabase/types";
 import type {
+  CampaignLinkRow,
   CampaignRecipientRow,
   CampaignRecipientState,
+  CampaignStatsDetail,
 } from "@/lib/admin/campaign-stats-detail";
 import {
   CAMPAIGN_EXPORT_COLUMNS as CAMPAIGN_COL,
@@ -401,6 +403,14 @@ function saveWorkbook(sheets: ExportSheet[], name: string) {
   );
 }
 
+function campaignFileName(subject: string): string {
+  const slug = subject
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return slug || "bez-tema";
+}
+
 /** Downloads one campaign's recipients with everything we keep about them. */
 export async function exportCampaignRecipients(
   subject: string,
@@ -408,14 +418,79 @@ export async function exportCampaignRecipients(
   onProgress?: (done: number) => void,
 ) {
   const sheets = await loadSheetsByEmail(recipients.map((r) => r.email), onProgress);
-  const slug = subject
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
   saveWorkbook(
     buildCampaignSheets(subject, recipients, sheets),
-    `poluchateli-${slug || "kampania"}`,
+    `poluchateli-${campaignFileName(subject)}`,
   );
+}
+
+/** The campaign itself: when it went, its numbers and text, and the clicked links. */
+export function buildCampaignInfoSheets(
+  c: EmailCampaign,
+  statusLabel: string,
+  text: string,
+  links: CampaignLinkRow[],
+): ExportSheet[] {
+  const info: [string, string | number][] = [
+    ["Тема", c.subject],
+    ["Статус", statusLabel],
+    ["Аудитория", c.segment_tag],
+    ["Създадена", when(c.created_at)],
+    ["Насрочена за", when(c.scheduled_at)],
+    ["Изпратена", when(c.sent_at)],
+    ["Общо получатели", c.total_count || c.recipients_count],
+    ["Изпратени", c.sent_count],
+    ["Доставени", c.delivered_count],
+    ["Отворили", c.opened_count],
+    ["Кликнали", c.clicked_count ?? 0],
+    ["Неотворили", c.not_opened_count],
+    ["Върнати", c.bounced_count ?? 0],
+    ["Не тръгнаха", c.failed_count],
+    ["Бутон", c.cta_label ?? ""],
+    ["Линк на бутона", c.cta_url ?? ""],
+    ["Текст на имейла", text],
+  ];
+  const sheets: ExportSheet[] = [
+    {
+      name: "Кампания",
+      header: ["Поле", "Стойност"],
+      rows: info.map(([field, value]) => ({ "Поле": field, "Стойност": value })),
+    },
+  ];
+  if (links.length > 0) {
+    sheets.push({
+      name: "Линкове",
+      header: ["Линк", "Адрес", "Кликове", "Хора"],
+      rows: links.map((l) => ({
+        "Линк": l.label,
+        "Адрес": l.url,
+        "Кликове": l.clicks,
+        "Хора": l.people,
+      })),
+    });
+  }
+  return sheets;
+}
+
+function emailText(html: string): string {
+  const spaced = html.replace(/<br\s*\/?>|<\/(?:p|div|h[1-6]|li|tr)>/gi, "$&\n");
+  const doc = new DOMParser().parseFromString(spaced, "text/html");
+  doc.querySelectorAll("style, script").forEach((el) => el.remove());
+  return (doc.body.textContent ?? "").replace(/[ \t]*\n\s*/g, "\n").trim();
+}
+
+/** Downloads the whole campaign: every recipient with all their data, its numbers and its text. */
+export async function exportCampaign(
+  campaign: EmailCampaign,
+  statusLabel: string,
+  { recipients, links }: CampaignStatsDetail,
+  onProgress?: (done: number) => void,
+) {
+  const sheets = await loadSheetsByEmail(recipients.map((r) => r.email), onProgress);
+  // Recipients stay first: the import reads the first sheet.
+  const [people, ...details] = buildCampaignSheets(campaign.subject, recipients, sheets);
+  const info = buildCampaignInfoSheets(campaign, statusLabel, emailText(campaign.html ?? ""), links);
+  saveWorkbook([people, ...info, ...details], `kampania-${campaignFileName(campaign.subject)}`);
 }
 
 /** Downloads people who open nothing, with everything we keep about them. */

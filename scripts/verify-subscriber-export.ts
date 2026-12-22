@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
 import {
+  buildCampaignInfoSheets,
   buildCampaignSheets,
   buildInactiveSheets,
   buildSubscriberCsv,
@@ -134,5 +135,15 @@ assert.equal(quiet.rows[0].phone, "+359888123456");
 assert.equal(quiet.rows[0]["Имейли за периода"], 7);
 assert.equal(quiet.rows[0]["Последно отваряне на"], "Никога");
 assert.equal(new Set(quiet.header).size, quiet.header.length);
+
+const info = buildCampaignInfoSheets(
+  { subject: "Коледа", segment_tag: "all", created_at: at, sent_at: at, total_count: 2, opened_count: 1 } as never,
+  "Изпратена",
+  "Здравей",
+  [{ label: "Виж", url: "https://example.com", clicks: 3, people: 1 }],
+);
+assert.deepEqual(info.map((s) => s.name), ["Кампания", "Линкове"]);
+assert.equal(info[0].rows.find((r) => r["Поле"] === "Отворили")?.["Стойност"], 1);
+XLSX.write(buildSubscriberWorkbook([campaign[0], ...info]), { type: "buffer", bookType: "xlsx" });
 
 console.log("subscriber export: ok");

@@ -8,6 +8,7 @@ import {
   Trash2,
   MailOpen,
   CornerDownRight,
+  Download,
   Loader2,
   ChevronDown,
   ChevronUp,
@@ -27,11 +28,13 @@ import {
   resendToNonOpeners,
   deleteEmailCampaign,
   cancelEmailCampaign,
+  getCampaignStatsDetail,
 } from "@/app/(admin)/admin/actions";
 import { CampaignCtaEditor } from "@/components/admin/campaign-cta-editor";
 import { CampaignRecipientsPanel } from "@/components/admin/campaign-recipients-panel";
 import { CopyEmailButton } from "@/components/admin/email-clipboard";
 import { copiedEmailFromCampaign } from "@/lib/email/content-clipboard";
+import { exportCampaign } from "@/lib/admin/export-subscribers";
 import { formatDate } from "@/lib/utils";
 import { formatScheduledAt } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
@@ -280,6 +283,8 @@ export function CampaignsTable({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [showAllSent, setShowAllSent] = useState(false);
+  const [exported, setExported] = useState<{ id: string; done: number; total: number } | null>(null);
+  const [exportError, setExportError] = useState<{ id: string; text: string } | null>(null);
   const [showStopped, setShowStopped] = useState(false);
 
   const hasWorkerJobs = campaigns.some((c) => c.worker_job_id);
@@ -356,6 +361,28 @@ export function CampaignsTable({
       router.refresh();
       setBusyId(null);
     });
+  }
+
+  async function downloadCampaign(c: EmailCampaign) {
+    if (exported) return;
+    setExportError(null);
+    setExported({ id: c.id, done: 0, total: 0 });
+    try {
+      const res = await getCampaignStatsDetail(c.id);
+      if (!res.ok) throw new Error("Получателите не се заредиха. Опитай пак.");
+      const total = res.detail.recipients.length;
+      setExported({ id: c.id, done: 0, total });
+      await exportCampaign(c, STATUS_LABEL[c.status], res.detail, (done) =>
+        setExported({ id: c.id, done, total }),
+      );
+    } catch (err) {
+      setExportError({
+        id: c.id,
+        text: err instanceof Error ? err.message : "Експортът не успя.",
+      });
+    } finally {
+      setExported(null);
+    }
   }
 
   function renderCard(c: EmailCampaign) {
@@ -561,6 +588,27 @@ export function CampaignsTable({
               )}
               {isExpanded ? "Скрий получателите" : "Покажи получателите"}
             </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void downloadCampaign(c)}
+            disabled={exported !== null}
+            title="Кампанията и всичките ѝ получатели с данните им"
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-ink/15 px-3 text-xs font-semibold text-ink hover:bg-ink/5 disabled:opacity-60"
+          >
+            {exported?.id === c.id ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            {exported?.id === c.id
+              ? `Събирам… ${exported.done}/${exported.total || "?"}`
+              : "Свали кампанията в Excel"}
+          </button>
+          {exportError?.id === c.id && (
+            <span role="alert" className="text-xs text-coral-600">
+              {exportError.text}
+            </span>
           )}
         </div>
 
