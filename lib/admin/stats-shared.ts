@@ -148,7 +148,16 @@ type PageResult<T> = { data: T[] | null; error: { message: string } | null };
  */
 export async function fetchAllRows<T>(
   page: (from: number, to: number) => PromiseLike<PageResult<T>>,
-  { pageSize = 1000, maxPages = 200 }: { pageSize?: number; maxPages?: number } = {},
+  {
+    pageSize = 1000,
+    maxPages = 200,
+    strict = false,
+  }: {
+    pageSize?: number;
+    maxPages?: number;
+    /** Throw on a failed page instead of returning what was read so far. */
+    strict?: boolean;
+  } = {},
 ): Promise<T[]> {
   const rows: T[] = [];
 
@@ -157,6 +166,7 @@ export async function fetchAllRows<T>(
     const { data, error } = await page(from, from + pageSize - 1);
 
     if (error) {
+      if (strict) throw new Error(error.message);
       console.error("[stats] query failed:", error.message);
       break;
     }

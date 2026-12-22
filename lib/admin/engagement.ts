@@ -123,6 +123,7 @@ function chunk<T>(items: T[], size: number): T[][] {
 
 export async function getEngagementSummaryForEmails(
   emails: string[],
+  { strict = false }: { strict?: boolean } = {},
 ): Promise<Map<string, EmailEngagementSummary>> {
   const map = new Map<string, EmailEngagementSummary>();
   if (emails.length === 0) return map;
@@ -161,7 +162,8 @@ export async function getEngagementSummaryForEmails(
     // Paginated: PostgREST caps a response at 1000 rows and a busy list of
     // subscribers has far more deliveries than that.
     const [autoRows, campRows] = await Promise.all([
-      fetchAllRows<DeliveryStatRow>((from, to) =>
+      fetchAllRows<DeliveryStatRow>(
+        (from, to) =>
         supabase
           .from("automation_deliveries")
           .select("email, status, opened_at, click_count, recipient_status")
@@ -169,14 +171,17 @@ export async function getEngagementSummaryForEmails(
           .in("email", batch)
           .order("id", { ascending: true })
           .range(from, to),
+        { strict },
       ),
-      fetchAllRows<DeliveryStatRow>((from, to) =>
+      fetchAllRows<DeliveryStatRow>(
+        (from, to) =>
         supabase
           .from("campaign_deliveries")
           .select("email, status, opened_at, click_count, recipient_status")
           .in("email", batch)
           .order("id", { ascending: true })
           .range(from, to),
+        { strict },
       ),
     ]);
 

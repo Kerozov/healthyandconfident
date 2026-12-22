@@ -25,6 +25,31 @@ export const SUBSCRIBER_SPREADSHEET_COLUMNS = [
   "updated_at",
 ] as const;
 
+/**
+ * Columns the export adds after the ones above. They are read from other
+ * places (purchases, Zoom, the CRM status), so importing the file back skips
+ * them. What people told us (Килограми, Проблем…) is not here: it does import.
+ */
+export const SUBSCRIBER_EXPORT_COLUMNS = {
+  groupNames: "Имена на групите",
+  segmentNames: "Имена на сегментите",
+  sourceName: "Откъде е",
+  crmStatus: "CRM статус",
+  crmComment: "Коментар към статуса",
+  crmChangedBy: "Статус сменен от",
+  crmChangedAt: "Статус сменен на",
+  purchases: "Покупки",
+  paidTotal: "Общо платено",
+  emailsSent: "Получени имейли",
+  emailsOpened: "Отворени имейли",
+  emailOpenRate: "Отваряемост (%)",
+  emailClicks: "Кликове в имейли",
+  zoomSessions: "Zoom срещи",
+  zoomMinutes: "Zoom минути",
+  forms: "Попълнени въпросници",
+  otherInfo: "Друга информация",
+} as const;
+
 /** Segment group that new segments from a MailerLite `Groups` column land in. */
 export const MAILERLITE_SEGMENT_GROUP = "MailerLite";
 
@@ -291,6 +316,7 @@ const IGNORED_COLUMNS = new Set([
   "opted_in_at",
   "optin_ip",
   "opted_in_ip",
+  ...Object.values(SUBSCRIBER_EXPORT_COLUMNS).map(normalizeHeader),
 ]);
 
 type MappedRow = {

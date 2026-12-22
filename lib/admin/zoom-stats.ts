@@ -87,18 +87,20 @@ function attendeeFromAcc(
   };
 }
 
-async function loadZoomSessions(): Promise<ZoomSessionRow[]> {
+async function loadZoomSessions(strict = false): Promise<ZoomSessionRow[]> {
   const supabase = getAdminClient();
   // Всички редове — старият таван от 500 режеше по-старите срещи мълчаливо.
-  const zoomRows = await fetchAllRows<SessionDbRow>((from, to) =>
-    supabase
-      .from("zoom_session_events")
-      .select(
-        "id, contact_id, meeting_id, email, participant_name, join_time, leave_time, duration_minutes, zoom_event",
-      )
-      .order("leave_time", { ascending: false })
-      .order("id", { ascending: true })
-      .range(from, to),
+  const zoomRows = await fetchAllRows<SessionDbRow>(
+    (from, to) =>
+      supabase
+        .from("zoom_session_events")
+        .select(
+          "id, contact_id, meeting_id, email, participant_name, join_time, leave_time, duration_minutes, zoom_event",
+        )
+        .order("leave_time", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to),
+    { strict },
   );
 
   if (zoomRows.length > 0) {
@@ -175,8 +177,10 @@ async function loadZoomLeftRowsLegacy(): Promise<RawRow[]> {
  * Пълен Zoom отчет: всяка проведена сесия поотделно, кой колко е стоял
  * (и хората без имейл), и хората през всички сесии.
  */
-export async function getZoomReport(): Promise<ZoomReport> {
-  const sessions = await loadZoomSessions();
+export async function getZoomReport({
+  strict = false,
+}: { strict?: boolean } = {}): Promise<ZoomReport> {
+  const sessions = await loadZoomSessions(strict);
   return buildZoomReport(
     sessions.map((s) => ({
       id: s.eventId,

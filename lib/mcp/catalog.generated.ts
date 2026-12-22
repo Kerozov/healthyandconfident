@@ -1910,7 +1910,13 @@ export const MCP_SIGNATURES: Record<string, McpSignature> = {
     "auditAction": ""
   },
   "zoomStats:getZoomReport": {
-    "params": [],
+    "params": [
+      {
+        "name": "__0",
+        "type": "{ strict?: boolean }",
+        "optional": true
+      }
+    ],
     "returns": "{ totals: { sessions: number; uniquePeople: number; avgAttendees: number; returningPeople: number; returningRate: number; totalMinutes: number; avgStayPct: null | number }; sessions: ({ id: string; meetingId: string; topic: string; startedAt: string; endedAt: string; durationMinutes: number; attendees: ZoomSessionAttendee[]; avgMinutes: number; avgStayPct: null | number })[]; people: ({ key: string; name: null | string; email: null | string; contactId: null | string; sessions: number; totalMinutes: number; avgMinutes: number; avgStayPct: null | number; /** На колко от сесиите след първото си идване е бил (0–100). */ attendanceRate: number; firstSeenAt: string; lastSeenAt: string; sessionIds: string[] })[] }",
     "doc": "Пълен Zoom отчет: всяка проведена сесия поотделно, кой колко е стоял (и хората без имейл), и хората през всички сесии.",
     "summary": "",

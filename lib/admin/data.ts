@@ -56,7 +56,7 @@ export async function getSubscribers(filter?: {
         q = q.contains("tags", [filter.tag]);
       return q;
     },
-    { pageSize: 500, maxPages: 20 },
+    { pageSize: 500 },
   );
 }
 

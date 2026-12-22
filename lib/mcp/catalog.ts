@@ -82,7 +82,7 @@ export const MCP_CATALOG = {
     title: "Абонати, групи и статуси",
     about: "Хората в списъка, техните тагове, групи (сегменти), CRM статуси, профил и история.",
     actions: {
-      list: a("data", "getSubscribers", "Всички абонати (до 10 000). Ползвай search/fields/limit в run_action."),
+      list: a("data", "getSubscribers", "Всички абонати. Ползвай search/fields/limit в run_action."),
       tags: a("data", "getSubscriberTags", "Всички тагове, които имат абонатите."),
       groups: a("data", "getSegmentGroups", "Групите (родители на сегментите)."),
       segments: a("data", "getSegments", "Сегментите, към които може да се добави човек."),

@@ -21,7 +21,7 @@ import type { ContactStatus, Segment, SegmentGroup, Subscriber } from "@/lib/sup
 import { assignableSegments } from "@/components/admin/segment-checklist";
 import { getSegmentKeysForGroup } from "@/lib/segments/hierarchy";
 import { deleteSubscriber, unsubscribeSubscribers } from "@/app/(admin)/admin/actions";
-import { exportSubscribersCsv, exportSubscribersExcel } from "@/lib/admin/export-subscribers";
+import { exportSubscribers } from "@/lib/admin/export-subscribers";
 import {
   CONTACTS_LIST_URL_KEY,
   formatShortDate,
@@ -181,6 +181,11 @@ export function SubscribersTable({
     null,
   );
   const [unsubscribing, setUnsubscribing] = useState(false);
+  const [exporting, setExporting] = useState<{
+    format: "xlsx" | "csv";
+    done: number;
+    total: number;
+  } | null>(null);
 
   const statusById = useMemo(() => new Map(statuses.map((s) => [s.id, s])), [statuses]);
   const statusOrder = useMemo(
@@ -470,6 +475,22 @@ export function SubscribersTable({
     }
   }
 
+  async function runExport(format: "xlsx" | "csv") {
+    if (exporting) return;
+    const people = filtered.map((r) => r.s);
+    setNote(null);
+    setExporting({ format, done: 0, total: people.length });
+    try {
+      await exportSubscribers(format, people, { segments, groups, statuses, formNames }, (done) =>
+        setExporting({ format, done, total: people.length }),
+      );
+    } catch (err) {
+      setNote({ ok: false, text: err instanceof Error ? err.message : "Експортът не успя." });
+    } finally {
+      setExporting(null);
+    }
+  }
+
   async function unsubscribeSelected() {
     const targets = selectedInView.filter((s) => s.status === "subscribed");
     if (unsubscribing) return;
@@ -712,20 +733,27 @@ export function SubscribersTable({
               )}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => exportSubscribersExcel(filtered.map((r) => r.s))}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink/15 px-4 text-sm font-medium hover:bg-ink/5"
-              >
-                <Download className="h-4 w-4" /> Excel
-              </button>
-              <button
-                type="button"
-                onClick={() => exportSubscribersCsv(filtered.map((r) => r.s))}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink/15 px-4 text-sm font-medium hover:bg-ink/5"
-              >
-                <Download className="h-4 w-4" /> CSV
-              </button>
+              {exporting && (
+                <span className="text-xs text-ink-soft [font-variant-numeric:tabular-nums]" role="status">
+                  Събирам данните… {exporting.done}/{exporting.total}
+                </span>
+              )}
+              {(["xlsx", "csv"] as const).map((format) => (
+                <button
+                  key={format}
+                  type="button"
+                  onClick={() => void runExport(format)}
+                  disabled={exporting !== null || filtered.length === 0}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink/15 px-4 text-sm font-medium hover:bg-ink/5 disabled:opacity-60"
+                >
+                  {exporting?.format === format ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}
+                  {format === "xlsx" ? "Excel" : "CSV"}
+                </button>
+              ))}
             </div>
           </div>
 
