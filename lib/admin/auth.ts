@@ -246,18 +246,22 @@ async function markLogin(user: AdminUser): Promise<void> {
 
 /**
  * The admin session for this request. Inside a Claude connector call (set only
- * by `/api/mcp` after its token check) that is the connector's owner session;
+ * by `/api/mcp` after its token check) that is the connector's own session;
  * everywhere else it is the signed cookie, exactly as before.
  */
 export async function getAdminSession(): Promise<AdminSession | null> {
   return mcpConnectorSession() ?? getCookieSession();
 }
 
-/** The owner as the Claude connector acts — every screen, logged under its own label. */
-export async function connectorOwnerSession(label: string): Promise<AdminSession | null> {
-  const owner = await ensureOwnerRow();
-  if (!owner || !owner.active) return null;
-  return { ...toSession(owner), displayName: label };
+/**
+ * The Claude connector acts as one named profile, so its changes are logged
+ * under that person. It reaches every screen whatever the profile's own list
+ * says; deactivating the profile stops the connector.
+ */
+export async function connectorSession(username: string): Promise<AdminSession | null> {
+  const user = await loadUserByUsername(username);
+  if (!user || !user.active) return null;
+  return { ...toSession(user), role: "owner", screens: [...ADMIN_SCREEN_KEYS] };
 }
 
 const getCookieSession = cache(async (): Promise<AdminSession | null> => {

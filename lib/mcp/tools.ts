@@ -1,11 +1,11 @@
 import "server-only";
 
-import { connectorOwnerSession } from "@/lib/admin/auth";
+import { connectorSession } from "@/lib/admin/auth";
 import { withMcpConnectorSession } from "@/lib/mcp/actor";
 import { MCP_CATALOG, signatureKey, type McpActionEntry, type McpEffect } from "@/lib/mcp/catalog";
 import { MCP_SIGNATURES } from "@/lib/mcp/catalog.generated";
 import { MCP_MODULES } from "@/lib/mcp/modules";
-import { MCP_ACTOR_LABEL } from "@/lib/mcp/owner";
+import { MCP_PROFILE_USERNAME } from "@/lib/mcp/owner";
 import { renderText, shapeResult, type ShapeOptions } from "@/lib/mcp/shape";
 
 export type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -179,8 +179,8 @@ async function runAction(input: Record<string, unknown>): Promise<ToolResult> {
     );
   }
 
-  const session = await connectorOwnerSession(MCP_ACTOR_LABEL);
-  if (!session) return reply({ error: "Главният админ не е активен. Влез в панела и опитай пак." }, true);
+  const session = await connectorSession(MCP_PROFILE_USERNAME);
+  if (!session) return reply({ error: `Профилът „${MCP_PROFILE_USERNAME}“ липсва или не е активен.` }, true);
 
   const mod = await MCP_MODULES[entry.source]();
   const fn = mod[entry.fn];

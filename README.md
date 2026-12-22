@@ -79,12 +79,15 @@ payments, Zoom, Meta, Launchify and the team.
 **Connect.** In Claude → Settings → Connectors → *Add custom connector*, use
 `https://<site>/api/mcp`. Claude opens `/admin/connect/claude`; press „Прати код“,
 enter the six digits from the email and press „Разреши“. The code only ever goes
-to the address in `lib/mcp/owner.ts`. `/admin/connect/claude` without parameters
-(signed in as the main admin) lists the connections and disconnects them.
+to the address in `lib/mcp/owner.ts`. Without a request from Claude the page is a
+404, and nothing in the site or the panel links to it. To disconnect everything,
+set `revoked_at = now()` on the open rows of `mcp_tokens`, or deactivate the
+connector's profile.
 
 **Tools.** `list_areas` → `get_area_guide(area)` → `run_action(area, action, args)`.
 Every action is an existing admin function with its own checks and audit log;
-changes show up in „Профили и промени“ as „Claude (MCP)“. Actions that send,
+changes are logged under the profile in `MCP_PROFILE_USERNAME`
+(`lib/mcp/owner.ts`), with access to every screen. Actions that send,
 delete, publish or change many records at once need `confirmed: true`. Long
 lists are cut with `search`, `fields`, `offset` and `limit`.
 

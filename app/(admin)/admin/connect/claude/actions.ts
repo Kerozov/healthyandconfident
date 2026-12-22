@@ -1,9 +1,7 @@
 "use server";
 
-import { requireOwner } from "@/lib/admin/auth";
 import {
   approveWithEmailCode,
-  revokeConnection,
   startEmailChallenge,
   validateAuthorizeRequest,
 } from "@/lib/mcp/oauth";
@@ -62,14 +60,4 @@ export async function denyConnector(params: AuthorizeParams): Promise<Result<{ r
     ok: true,
     redirectTo: redirectWithCode(params.redirectUri, { error: "access_denied", state: params.state }),
   };
-}
-
-export async function revokeConnectorAction(clientId: string): Promise<Result> {
-  try {
-    await requireOwner({ screen: "team", action: "delete", summary: "Откачи Claude от админа" });
-  } catch {
-    return { ok: false, message: "Само главният админ може да откача връзки." };
-  }
-  const done = await revokeConnection(String(clientId ?? ""));
-  return done ? { ok: true } : { ok: false, message: "Връзката не се откачи. Опитай пак." };
 }

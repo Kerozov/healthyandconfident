@@ -2,27 +2,32 @@ import { createHash } from "node:crypto";
 import { beforeEach, expect, mock, test } from "bun:test";
 
 // Nothing here touches Supabase, the worker or the network.
-const owner = {
+const profile = {
   id: "11111111-1111-4111-8111-111111111111",
-  username: "admin",
-  display_name: "Главен админ",
-  role: "owner",
-  screens: [],
+  username: "zefir",
+  display_name: "Зефир",
+  role: "member",
+  screens: ["blog"],
   active: true,
   last_seen_at: null,
 };
-let ownerRow = owner;
+let profileRow = profile;
 
-function ownerQuery() {
+function profileQuery() {
+  let matches = true;
+  const row = () => ({ data: matches ? profileRow : null, error: null });
   const chain = {
     select: () => chain,
-    eq: () => chain,
+    eq: (column, value) => {
+      matches = matches && profileRow[column] === value;
+      return chain;
+    },
     retry: () => chain,
     abortSignal: () => chain,
     insert: () => chain,
     update: () => chain,
-    maybeSingle: async () => ({ data: ownerRow, error: null }),
-    single: async () => ({ data: ownerRow, error: null }),
+    maybeSingle: async () => row(),
+    single: async () => row(),
     then: (resolve) => resolve({ data: null, error: null }),
   };
   return chain;
@@ -30,14 +35,14 @@ function ownerQuery() {
 
 mock.module("server-only", () => ({}));
 mock.module("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
-mock.module("@/lib/supabase/admin", () => ({ getAdminClient: () => ({ from: ownerQuery }) }));
+mock.module("@/lib/supabase/admin", () => ({ getAdminClient: () => ({ from: profileQuery }) }));
 
 const calls = [];
 const { getAdminSession } = await import("@/lib/admin/auth");
 
 async function record(fn, args) {
   const session = await getAdminSession();
-  calls.push({ fn, args, actor: session?.displayName ?? null });
+  calls.push({ fn, args, actor: session?.displayName ?? null, actorId: session?.id ?? null });
   return session;
 }
 
@@ -81,7 +86,7 @@ const parsed = (result) => JSON.parse(text(result));
 
 beforeEach(() => {
   calls.length = 0;
-  ownerRow = owner;
+  profileRow = profile;
 });
 
 test("PKCE S256 matches only the original verifier", () => {
@@ -153,7 +158,7 @@ test("sending without confirmed:true is refused and never runs", async () => {
   expect(calls).toHaveLength(0);
 });
 
-test("a confirmed send runs as the connector owner", async () => {
+test("a confirmed send is logged under the connector's profile", async () => {
   const result = await callTool("run_action", {
     area: "campaigns",
     action: "send_email",
@@ -162,7 +167,7 @@ test("a confirmed send runs as the connector owner", async () => {
   });
   expect(result.isError).toBeUndefined();
   expect(parsed(result).result).toEqual({ ok: true, id: "c1" });
-  expect(calls[0]).toMatchObject({ fn: "sendEmailCampaign", actor: "Claude (MCP)" });
+  expect(calls[0]).toMatchObject({ fn: "sendEmailCampaign", actor: "Зефир", actorId: profile.id });
 });
 
 test("the connector identity never leaks outside its own call", async () => {
@@ -176,10 +181,12 @@ test("the connector identity never leaks outside its own call", async () => {
   expect(await getAdminSession()).toBeNull();
 });
 
-test("no active owner means no access", async () => {
-  ownerRow = { ...owner, active: false };
-  const result = await callTool("run_action", { area: "blog", action: "get", args: ["id-1"] });
-  expect(result.isError).toBe(true);
+test("an inactive or renamed profile means no access", async () => {
+  for (const change of [{ active: false }, { username: "someone-else" }]) {
+    profileRow = { ...profile, ...change };
+    const result = await callTool("run_action", { area: "blog", action: "get", args: ["id-1"] });
+    expect(result.isError).toBe(true);
+  }
   expect(calls).toHaveLength(0);
 });
 
