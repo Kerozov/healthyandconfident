@@ -50,6 +50,16 @@ export const SUBSCRIBER_EXPORT_COLUMNS = {
   otherInfo: "Друга информация",
 } as const;
 
+/** Columns the export of one campaign's recipients adds. Import skips them too. */
+export const CAMPAIGN_EXPORT_COLUMNS = {
+  campaign: "Кампания",
+  result: "Резултат от имейла",
+  sentAt: "Имейл изпратен на",
+  openedAt: "Имейл отворен на",
+  clicks: "Кликове в този имейл",
+  boughtAt: "Купил до 7 дни на",
+} as const;
+
 /** Segment group that new segments from a MailerLite `Groups` column land in. */
 export const MAILERLITE_SEGMENT_GROUP = "MailerLite";
 
@@ -317,6 +327,7 @@ const IGNORED_COLUMNS = new Set([
   "optin_ip",
   "opted_in_ip",
   ...Object.values(SUBSCRIBER_EXPORT_COLUMNS).map(normalizeHeader),
+  ...Object.values(CAMPAIGN_EXPORT_COLUMNS).map(normalizeHeader),
 ]);
 
 type MappedRow = {

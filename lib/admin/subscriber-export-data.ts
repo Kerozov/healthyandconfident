@@ -10,7 +10,7 @@ import { fetchAllRows } from "@/lib/admin/stats-shared";
 import { getZoomReport } from "@/lib/admin/zoom-stats";
 import { formatSubmissionAnswers } from "@/lib/forms/format-answers";
 import type { FormField } from "@/lib/forms/types";
-import type { SubscriberHistoryEntry } from "@/lib/supabase/types";
+import type { Subscriber, SubscriberHistoryEntry } from "@/lib/supabase/types";
 import type { ExportZoomVisit, SubscriberExtras } from "@/lib/admin/subscriber-export-types";
 import { chunkArray } from "@/lib/utils";
 
@@ -65,6 +65,21 @@ type SubmissionRow = {
   answers: Record<string, string | string[] | boolean> | null;
   form_templates: { name: string; fields: FormField[] } | { name: string; fields: FormField[] }[] | null;
 };
+
+/** The contacts behind these addresses; ones no longer in the list are left out. */
+export async function getSubscribersByEmail(emails: string[]): Promise<Subscriber[]> {
+  const db = getAdminClient();
+  return readFor<Subscriber>(
+    [...new Set(emails.map((e) => e.trim().toLowerCase()))],
+    (batch, from, to) =>
+      db
+        .from("subscribers")
+        .select("*")
+        .in("email", batch)
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<Page<Subscriber>>,
+  );
+}
 
 /** What the profile screen shows about each person, for many people at once. */
 export async function getSubscriberExtras(ids: string[]): Promise<SubscriberExtras[]> {

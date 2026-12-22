@@ -27,12 +27,11 @@ import {
   resendToNonOpeners,
   deleteEmailCampaign,
   cancelEmailCampaign,
-  getCampaignRecipientReport,
 } from "@/app/(admin)/admin/actions";
 import { CampaignCtaEditor } from "@/components/admin/campaign-cta-editor";
+import { CampaignRecipientsPanel } from "@/components/admin/campaign-recipients-panel";
 import { CopyEmailButton } from "@/components/admin/email-clipboard";
 import { copiedEmailFromCampaign } from "@/lib/email/content-clipboard";
-import type { RecipientRow } from "@/lib/worker/email";
 import { formatDate } from "@/lib/utils";
 import { formatScheduledAt } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
@@ -57,29 +56,6 @@ const STATUS_LABEL: Record<CampaignStatus, string> = {
   partial: "Частично",
   failed: "Неуспешна",
   canceled: "Отменена",
-};
-
-const RECIPIENT_STATUS_STYLES: Record<string, string> = {
-  clicked: "text-forest-600 bg-forest-500/10",
-  opened: "text-forest-600 bg-forest-500/10",
-  delivered: "text-forest-600 bg-forest-500/10",
-  sent: "text-ink-soft bg-ink/5",
-  pending: "text-gold-600 bg-gold-400/15",
-  bounced: "text-coral-600 bg-coral-500/15",
-  complained: "text-coral-600 bg-coral-500/15",
-  failed: "text-coral-600 bg-coral-500/15",
-};
-
-const RECIPIENT_STATUS_LABEL: Record<string, string> = {
-  pending: "чака",
-  sent: "изпратен",
-  delivered: "доставен",
-  opened: "отворил",
-  clicked: "кликнал",
-  bounced: "върнат",
-  complained: "спам",
-  failed: "не тръгна",
-  canceled: "отменен",
 };
 
 type SectionId = "drafts" | "upcoming" | "sent" | "stopped";
@@ -208,19 +184,6 @@ function Metric({
   );
 }
 
-function RecipientStatusBadge({ status }: { status: string }) {
-  return (
-    <span
-      className={cn(
-        "rounded-full px-2 py-0.5 text-[11px] font-medium",
-        RECIPIENT_STATUS_STYLES[status] ?? "bg-ink/5 text-ink-soft",
-      )}
-    >
-      {RECIPIENT_STATUS_LABEL[status] ?? status}
-    </span>
-  );
-}
-
 function shortHref(href: string): string {
   return href.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, "");
 }
@@ -316,8 +279,6 @@ export function CampaignsTable({
   const [note, setNote] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const [recipients, setRecipients] = useState<RecipientRow[] | null>(null);
-  const [loadingRecipients, setLoadingRecipients] = useState(false);
   const [showAllSent, setShowAllSent] = useState(false);
   const [showStopped, setShowStopped] = useState(false);
 
@@ -395,21 +356,6 @@ export function CampaignsTable({
       router.refresh();
       setBusyId(null);
     });
-  }
-
-  async function toggleRecipients(campaignId: string) {
-    if (expandedId === campaignId) {
-      setExpandedId(null);
-      setRecipients(null);
-      return;
-    }
-    setExpandedId(campaignId);
-    setLoadingRecipients(true);
-    setRecipients(null);
-    const res = await getCampaignRecipientReport(campaignId);
-    setLoadingRecipients(false);
-    if (res.ok) setRecipients(res.recipients);
-    else setRecipients([]);
   }
 
   function renderCard(c: EmailCampaign) {
@@ -604,7 +550,7 @@ export function CampaignsTable({
           {c.worker_job_id && (
             <button
               type="button"
-              onClick={() => toggleRecipients(c.id)}
+              onClick={() => setExpandedId(isExpanded ? null : c.id)}
               aria-expanded={isExpanded}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-soft hover:text-ink"
             >
@@ -634,39 +580,12 @@ export function CampaignsTable({
         )}
 
         {isExpanded && (
-          <div className="mt-3 overflow-x-auto rounded-xl border border-ink/10">
-            {loadingRecipients ? (
-              <p className="p-4 text-sm text-ink-soft">Зареждам…</p>
-            ) : recipients && recipients.length > 0 ? (
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-ink/10 text-left text-xs uppercase tracking-wider text-ink-soft/60">
-                    <th className="px-4 py-2">Имейл</th>
-                    <th className="px-4 py-2">Статус</th>
-                    <th className="px-4 py-2">Изпратен</th>
-                    <th className="px-4 py-2">Отворен</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recipients.map((r) => (
-                    <tr key={r.email} className="border-b border-ink/5 last:border-0">
-                      <td className="px-4 py-2 font-mono text-xs">{r.email}</td>
-                      <td className="px-4 py-2">
-                        <RecipientStatusBadge status={r.status} />
-                      </td>
-                      <td className="px-4 py-2 text-xs text-ink-soft">
-                        {r.sentAt ? formatDate(r.sentAt, "bg") : "-"}
-                      </td>
-                      <td className="px-4 py-2 text-xs text-ink-soft">
-                        {r.openedAt ? formatDate(r.openedAt, "bg") : "-"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="p-4 text-sm text-ink-soft">Няма данни за получателите.</p>
-            )}
+          <div className="mt-3 rounded-xl border border-ink/10 bg-cream-2/30 p-4">
+            <CampaignRecipientsPanel
+              campaignId={c.id}
+              subject={c.subject}
+              version={c.last_synced_at}
+            />
           </div>
         )}
 

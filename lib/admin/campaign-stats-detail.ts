@@ -3,6 +3,7 @@ import "server-only";
 import { getAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/admin/stats-shared";
 import { chunkArray } from "@/lib/utils";
+import { aggregateJobReports, parseWorkerJobIds } from "@/lib/campaign/worker-sync";
 import { deliveryOutcome, wentOut } from "@/lib/admin/delivery-state";
 import {
   buildPurchaseIndex,
@@ -62,13 +63,39 @@ function stateOf(row: DeliveryRow): CampaignRecipientState | null {
   return "not_opened";
 }
 
-/** Person-by-person result of one campaign, with its links. */
+/** Campaigns from before we kept a row per person: only the worker knows them. */
+async function deliveriesFromWorker(campaignId: string): Promise<DeliveryRow[]> {
+  const { data, error } = await getAdminClient()
+    .from("email_campaigns")
+    .select("worker_job_id")
+    .eq("id", campaignId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const jobIds = parseWorkerJobIds(
+    (data as { worker_job_id: string | null } | null)?.worker_job_id,
+  );
+  if (jobIds.length === 0) return [];
+  const report = await aggregateJobReports(jobIds);
+  return (report?.recipients ?? []).map((r) => ({
+    email: r.email,
+    status: "sent",
+    recipient_status: r.status,
+    opened_at: r.openedAt,
+    click_count: null,
+    sent_at: r.sentAt ?? report?.sentAt ?? "",
+  }));
+}
+
+/**
+ * Person-by-person result of one campaign, with its links. Throws on a failed
+ * read: the list is also exported, and a short one would look complete.
+ */
 export async function getCampaignStatsDetail(
   campaignId: string,
 ): Promise<CampaignStatsDetail> {
   const supabase = getAdminClient();
 
-  const [deliveries, clicks] = await Promise.all([
+  const [stored, clicks] = await Promise.all([
     fetchAllRows<DeliveryRow>((from, to) =>
       supabase
         .from("campaign_deliveries")
@@ -77,6 +104,7 @@ export async function getCampaignStatsDetail(
         .neq("status", "canceled")
         .order("id", { ascending: true })
         .range(from, to),
+      { strict: true },
     ),
     fetchAllRows<{
       email: string;
@@ -90,8 +118,10 @@ export async function getCampaignStatsDetail(
         .eq("source_id", campaignId)
         .order("id", { ascending: true })
         .range(from, to),
+      { strict: true },
     ),
   ]);
+  const deliveries = stored.length > 0 ? stored : await deliveriesFromWorker(campaignId);
 
   const emails = [...new Set(deliveries.map((d) => d.email.toLowerCase()))];
   const firstSent = deliveries.reduce<string | null>(
@@ -111,8 +141,10 @@ export async function getCampaignStatsDetail(
             .eq("payment_status", "paid")
             .gte("purchased_at", firstSent)
             .in("email", batch)
-        : Promise.resolve({ data: [] }),
+        : Promise.resolve({ data: [], error: null }),
     ]);
+    const failed = subs.error ?? paid.error;
+    if (failed) throw new Error(failed.message);
     for (const s of (subs.data as { email: string; name: string | null }[] | null) ?? []) {
       names.set(s.email.toLowerCase(), s.name);
     }

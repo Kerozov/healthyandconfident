@@ -2,11 +2,13 @@
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
 import {
+  buildCampaignSheets,
   buildSubscriberCsv,
   buildSubscriberSheets,
   buildSubscriberWorkbook,
 } from "@/lib/admin/export-subscribers";
 import {
+  CAMPAIGN_EXPORT_COLUMNS as CAMPAIGN_COL,
   readImportSheet,
   suggestImportMapping,
   SUBSCRIBER_EXPORT_COLUMNS as COL,
@@ -96,5 +98,31 @@ const targetOf = (header: string) => choices[sheet.columns.findIndex((c) => c.he
 for (const column of Object.values(COL)) assert.equal(targetOf(column)?.kind, "ignore", column);
 assert.deepEqual(targetOf("email"), { kind: "field", field: "email" });
 assert.equal(targetOf("Килограми")?.kind, "fact");
+
+// One campaign: its result plus everything about the person, also for people since deleted.
+const sent = { sentAt: at, openedAt: null, clicks: 0, boughtAt: null };
+const campaign = buildCampaignSheets(
+  "Коледа",
+  [
+    { ...sent, email: "a@example.com", name: "Мария", state: "clicked", openedAt: at, clicks: 3 },
+    { ...sent, email: "gone@example.com", name: null, state: "waiting" },
+  ],
+  sheets,
+);
+assert.deepEqual(campaign.map((s) => s.name), ["Получатели", "Покупки", "Въпросници", "Zoom", "История"]);
+const [maria, gone] = campaign[0].rows;
+assert.equal(maria[CAMPAIGN_COL.result], "Кликнал");
+assert.equal(maria[CAMPAIGN_COL.clicks], 3);
+assert.equal(maria.phone, "+359888123456");
+assert.equal(maria["Килограми"], "72");
+assert.equal(gone.email, "gone@example.com");
+assert.equal(gone[CAMPAIGN_COL.sentAt], "");
+assert.equal(new Set(campaign[0].header).size, campaign[0].header.length);
+const campaignSheet = readImportSheet([{ line: 1, cells: campaign[0].header }, { line: 2, cells: campaign[0].header.map((h) => String(maria[h] ?? "")) }]);
+const campaignChoices = suggestImportMapping(campaignSheet);
+for (const column of Object.values(CAMPAIGN_COL)) {
+  const i = campaignSheet.columns.findIndex((c) => c.header === column);
+  assert.equal(campaignChoices[i]?.target?.kind, "ignore", column);
+}
 
 console.log("subscriber export: ok");

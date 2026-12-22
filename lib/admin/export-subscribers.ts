@@ -1,6 +1,11 @@
 import * as XLSX from "xlsx";
 import type { ContactStatus, Segment, SegmentGroup, Subscriber } from "@/lib/supabase/types";
+import type {
+  CampaignRecipientRow,
+  CampaignRecipientState,
+} from "@/lib/admin/campaign-stats-detail";
 import {
+  CAMPAIGN_EXPORT_COLUMNS as CAMPAIGN_COL,
   SUBSCRIBER_EXPORT_COLUMNS as COL,
   SUBSCRIBER_SPREADSHEET_COLUMNS,
 } from "@/lib/admin/import-subscribers";
@@ -268,13 +273,12 @@ async function post<T>(body: unknown): Promise<T> {
   return data;
 }
 
-/** Loads everything about these people and downloads it. Throws rather than save a partial file. */
-export async function exportSubscribers(
-  format: "xlsx" | "csv",
+/** Everything we keep about these people, as sheets. Throws rather than return part of it. */
+async function loadSubscriberSheets(
   subscribers: Subscriber[],
   ctx: ExportContext,
   onProgress?: (done: number) => void,
-) {
+): Promise<ExportSheet[]> {
   const { visits } = await post<{ visits: ExportZoomVisit[] }>({
     part: "zoom",
     count: subscribers.length,
@@ -288,7 +292,91 @@ export async function exportSubscribers(
     onProgress?.(done);
   }
 
-  const sheets = buildSubscriberSheets(subscribers, extras, visits, ctx);
+  return buildSubscriberSheets(subscribers, extras, visits, ctx);
+}
+
+export const RECIPIENT_STATE_LABEL: Record<CampaignRecipientState, string> = {
+  clicked: "Кликнал",
+  opened: "Отворил",
+  not_opened: "Не е отворил",
+  bounced: "Върнат",
+  failed: "Неуспешен",
+  waiting: "Чака",
+};
+
+/**
+ * Puts the campaign's result in front of everything else about each person.
+ * Recipients no longer in the list keep a line with what the campaign knows.
+ */
+export function buildCampaignSheets(
+  subject: string,
+  recipients: CampaignRecipientRow[],
+  [people, ...details]: ExportSheet[],
+): ExportSheet[] {
+  const personByEmail = new Map(
+    people.rows.map((row) => [String(row.email).trim().toLowerCase(), row]),
+  );
+  const first = ["email", "name", "phone"];
+  return [
+    {
+      name: "Получатели",
+      header: [
+        ...first,
+        ...Object.values(CAMPAIGN_COL),
+        ...people.header.filter((column) => !first.includes(column)),
+      ],
+      rows: recipients.map((r) => ({
+        email: r.email,
+        name: r.name ?? "",
+        ...personByEmail.get(r.email.trim().toLowerCase()),
+        [CAMPAIGN_COL.campaign]: subject,
+        [CAMPAIGN_COL.result]: RECIPIENT_STATE_LABEL[r.state],
+        // Before it goes out, `sentAt` is only when it was handed to the worker.
+        [CAMPAIGN_COL.sentAt]: r.state === "waiting" || r.state === "failed" ? "" : when(r.sentAt),
+        [CAMPAIGN_COL.openedAt]: when(r.openedAt),
+        [CAMPAIGN_COL.clicks]: r.clicks,
+        [CAMPAIGN_COL.boughtAt]: when(r.boughtAt),
+      })),
+    },
+    ...details,
+  ];
+}
+
+/** Downloads one campaign's recipients with everything we keep about them. */
+export async function exportCampaignRecipients(
+  subject: string,
+  recipients: CampaignRecipientRow[],
+  onProgress?: (done: number) => void,
+) {
+  const { context } = await post<{ context: ExportContext }>({ part: "context" });
+  const subscribers: Subscriber[] = [];
+  for (const emails of chunkArray(recipients.map((r) => r.email), EXPORT_BATCH)) {
+    const batch = await post<{ subscribers: Subscriber[] }>({ part: "contacts", emails });
+    subscribers.push(...batch.subscribers);
+  }
+  const sheets = buildCampaignSheets(
+    subject,
+    recipients,
+    await loadSubscriberSheets(subscribers, context, onProgress),
+  );
+  const slug = subject
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  XLSX.writeFile(
+    buildSubscriberWorkbook(sheets),
+    `poluchateli-${slug || "kampania"}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+  );
+}
+
+/** Loads everything about these people and downloads it. Throws rather than save a partial file. */
+export async function exportSubscribers(
+  format: "xlsx" | "csv",
+  subscribers: Subscriber[],
+  ctx: ExportContext,
+  onProgress?: (done: number) => void,
+) {
+  const sheets = await loadSubscriberSheets(subscribers, ctx, onProgress);
   const filename = `subscribers-${new Date().toISOString().slice(0, 10)}.${format}`;
   if (format === "xlsx") {
     XLSX.writeFile(buildSubscriberWorkbook(sheets), filename);
