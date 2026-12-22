@@ -1,12 +1,14 @@
 "use server";
 
+import { getAdminSession } from "@/lib/admin/auth";
 import {
   approveWithEmailCode,
+  revokeConnection,
   startEmailChallenge,
   validateAuthorizeRequest,
 } from "@/lib/mcp/oauth";
 import { maskEmail, redirectWithCode } from "@/lib/mcp/oauth-rules";
-import { MCP_OWNER_EMAIL } from "@/lib/mcp/owner";
+import { MCP_OWNER_EMAIL, MCP_PROFILE_USERNAME } from "@/lib/mcp/owner";
 import type { AuthorizeParams } from "./types";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; message: string };
@@ -60,4 +62,14 @@ export async function denyConnector(params: AuthorizeParams): Promise<Result<{ r
     ok: true,
     redirectTo: redirectWithCode(params.redirectUri, { error: "access_denied", state: params.state }),
   };
+}
+
+/** Откача връзка. Само профилът, на който е вързан конекторът, може. */
+export async function revokeConnectorAction(clientId: string): Promise<Result> {
+  const session = await getAdminSession();
+  if (session?.username !== MCP_PROFILE_USERNAME) {
+    return { ok: false, message: "Само твоят профил може да откача връзки." };
+  }
+  const done = await revokeConnection(String(clientId ?? ""));
+  return done ? { ok: true } : { ok: false, message: "Връзката не се откачи. Опитай пак." };
 }

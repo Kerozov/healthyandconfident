@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { Field, Input } from "@/components/admin/fields";
 import { AdminButton, Alert } from "@/components/admin/ui";
-import { approveConnector, denyConnector, requestConnectorCode } from "./actions";
+import { formatAdminWhen } from "@/lib/admin/format-time";
+import type { McpConnection } from "@/lib/mcp/oauth";
+import { approveConnector, denyConnector, requestConnectorCode, revokeConnectorAction } from "./actions";
 import type { AuthorizeParams } from "./types";
 
 const GRANTS = [
@@ -130,6 +132,50 @@ export function ConnectClaudeForm({
             </AdminButton>
           </div>
         </form>
+      )}
+    </div>
+  );
+}
+
+export function ConnectionsList({ initial }: { initial: McpConnection[] }) {
+  const [connections, setConnections] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function revoke(clientId: string) {
+    setError(null);
+    setBusy(clientId);
+    try {
+      const res = await revokeConnectorAction(clientId);
+      if (!res.ok) return setError(res.message);
+      setConnections((list) => list.filter((c) => c.clientId !== clientId));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="mt-5 space-y-3">
+      {error ? <Alert variant="warning">{error}</Alert> : null}
+      {connections.length === 0 ? (
+        <p className="text-sm text-ink-soft">Няма свързани Claude-и.</p>
+      ) : (
+        <ul className="divide-y divide-ink/10">
+          {connections.map((c) => (
+            <li key={c.clientId} className="flex items-center justify-between gap-3 py-3">
+              <div className="min-w-0 text-sm">
+                <p className="truncate font-semibold text-ink">{c.name}</p>
+                <p className="text-ink-soft">
+                  Свързан {formatAdminWhen(c.createdAt)}
+                  {c.lastUsedAt ? ` \u00b7 ползван ${formatAdminWhen(c.lastUsedAt)}` : ""}
+                </p>
+              </div>
+              <AdminButton variant="danger" size="sm" onClick={() => revoke(c.clientId)} disabled={busy === c.clientId}>
+                Откачи
+              </AdminButton>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

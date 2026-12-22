@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Bot } from "lucide-react";
-import { validateAuthorizeRequest } from "@/lib/mcp/oauth";
+import { AdminSessionUnavailableError, getAdminSession } from "@/lib/admin/auth";
+import { listConnections, validateAuthorizeRequest } from "@/lib/mcp/oauth";
 import { maskEmail } from "@/lib/mcp/oauth-rules";
-import { MCP_OWNER_EMAIL } from "@/lib/mcp/owner";
-import { ConnectClaudeForm } from "./connect-claude";
+import { MCP_OWNER_EMAIL, MCP_PROFILE_USERNAME } from "@/lib/mcp/owner";
+import { ConnectClaudeForm, ConnectionsList } from "./connect-claude";
 import type { AuthorizeParams } from "./types";
 
 export const dynamic = "force-dynamic";
@@ -36,10 +37,30 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   return one((await searchParams).client_id) ? { title: "Свържи Claude" } : {};
 }
 
-/** Отваря се само със заявка за връзка от Claude; иначе страницата не съществува. */
+/** Скритият списък с връзки — само за профил zefir. За всеки друг е 404. */
+async function ConnectionsPage() {
+  let session: Awaited<ReturnType<typeof getAdminSession>> = null;
+  try {
+    session = await getAdminSession();
+  } catch (err) {
+    if (!(err instanceof AdminSessionUnavailableError)) throw err;
+  }
+  if (session?.username !== MCP_PROFILE_USERNAME) notFound();
+  const connections = await listConnections();
+  return (
+    <Shell>
+      <p className="text-sm leading-relaxed text-ink">
+        Свързаните Claude-и. Код за нова връзка идва само на {maskEmail(MCP_OWNER_EMAIL)}.
+      </p>
+      <ConnectionsList initial={connections} />
+    </Shell>
+  );
+}
+
+/** Със заявка от Claude — формата за разрешение; без нея — списъкът за zefir. */
 export default async function ConnectClaudePage({ searchParams }: Props) {
   const query = await searchParams;
-  if (!one(query.client_id)) notFound();
+  if (!one(query.client_id)) return <ConnectionsPage />;
 
   const params: AuthorizeParams = {
     clientId: one(query.client_id),
