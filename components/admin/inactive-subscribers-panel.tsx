@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, UserMinus } from "lucide-react";
+import { Download, Loader2, UserMinus } from "lucide-react";
 import {
   getInactiveSubscribers,
   unsubscribeInactiveSubscribers,
@@ -10,6 +10,7 @@ import {
 } from "@/app/(admin)/admin/actions";
 import { Card, Field, Select } from "@/components/admin/fields";
 import { Alert } from "@/components/admin/ui";
+import { exportInactiveSubscribers } from "@/lib/admin/export-subscribers";
 import { formatDate } from "@/lib/utils";
 
 const MONTH_OPTIONS = [1, 2, 3, 4, 6, 9, 12, 18, 24];
@@ -24,6 +25,7 @@ export function InactiveSubscribersPanel() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [exported, setExported] = useState<{ done: number; total: number } | null>(null);
 
   const load = useCallback(async (m: number) => {
     setLoading(true);
@@ -86,12 +88,45 @@ export function InactiveSubscribersPanel() {
     });
   }
 
-  const busy = loading || pending;
+  async function exportSelected() {
+    const people = list.filter((r) => selected.has(r.id));
+    if (exported || people.length === 0) return;
+    setError(null);
+    setNotice(null);
+    setExported({ done: 0, total: people.length });
+    try {
+      await exportInactiveSubscribers(people, (done) =>
+        setExported({ done, total: people.length }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Експортът не успя.");
+    } finally {
+      setExported(null);
+    }
+  }
+
+  const busy = loading || pending || exported !== null;
 
   return (
     <Card
       title="Неактивни абонати"
       action={
+        <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void exportSelected()}
+          disabled={busy || selected.size === 0}
+          className="inline-flex h-10 items-center gap-2 rounded-full border border-ink/15 bg-white px-5 text-sm font-semibold text-ink hover:bg-ink/5 disabled:opacity-60"
+        >
+          {exported ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          ) : (
+            <Download className="h-4 w-4" aria-hidden />
+          )}
+          {exported
+            ? `Събирам… ${exported.done}/${exported.total}`
+            : `Свали в Excel (${selected.size})`}
+        </button>
         <button
           type="button"
           onClick={unsubscribeSelected}
@@ -105,6 +140,7 @@ export function InactiveSubscribersPanel() {
           )}
           Отпиши избраните ({selected.size})
         </button>
+        </div>
       }
     >
       <div className="flex flex-wrap items-end gap-4">

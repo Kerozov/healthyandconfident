@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import type { InactiveSubscriber } from "@/app/(admin)/admin/actions";
 import type { ContactStatus, Segment, SegmentGroup, Subscriber } from "@/lib/supabase/types";
 import type {
   CampaignRecipientRow,
@@ -6,6 +7,7 @@ import type {
 } from "@/lib/admin/campaign-stats-detail";
 import {
   CAMPAIGN_EXPORT_COLUMNS as CAMPAIGN_COL,
+  INACTIVE_EXPORT_COLUMNS as INACTIVE_COL,
   SUBSCRIBER_EXPORT_COLUMNS as COL,
   SUBSCRIBER_SPREADSHEET_COLUMNS,
 } from "@/lib/admin/import-subscribers";
@@ -305,12 +307,13 @@ export const RECIPIENT_STATE_LABEL: Record<CampaignRecipientState, string> = {
 };
 
 /**
- * Puts the campaign's result in front of everything else about each person.
- * Recipients no longer in the list keep a line with what the campaign knows.
+ * Puts what one list knows (`extra`) in front of everything else about each
+ * person. Whoever is no longer a subscriber keeps a line with just that.
  */
-export function buildCampaignSheets(
-  subject: string,
-  recipients: CampaignRecipientRow[],
+function buildListSheets(
+  name: string,
+  extraColumns: string[],
+  list: { email: string; name: string | null; extra: Row }[],
   [people, ...details]: ExportSheet[],
 ): ExportSheet[] {
   const personByEmail = new Map(
@@ -319,16 +322,31 @@ export function buildCampaignSheets(
   const first = ["email", "name", "phone"];
   return [
     {
-      name: "Получатели",
-      header: [
-        ...first,
-        ...Object.values(CAMPAIGN_COL),
-        ...people.header.filter((column) => !first.includes(column)),
-      ],
-      rows: recipients.map((r) => ({
+      name,
+      header: [...first, ...extraColumns, ...people.header.filter((c) => !first.includes(c))],
+      rows: list.map((r) => ({
         email: r.email,
         name: r.name ?? "",
         ...personByEmail.get(r.email.trim().toLowerCase()),
+        ...r.extra,
+      })),
+    },
+    ...details,
+  ];
+}
+
+export function buildCampaignSheets(
+  subject: string,
+  recipients: CampaignRecipientRow[],
+  sheets: ExportSheet[],
+): ExportSheet[] {
+  return buildListSheets(
+    "Получатели",
+    Object.values(CAMPAIGN_COL),
+    recipients.map((r) => ({
+      email: r.email,
+      name: r.name,
+      extra: {
         [CAMPAIGN_COL.campaign]: subject,
         [CAMPAIGN_COL.result]: RECIPIENT_STATE_LABEL[r.state],
         // Before it goes out, `sentAt` is only when it was handed to the worker.
@@ -336,10 +354,51 @@ export function buildCampaignSheets(
         [CAMPAIGN_COL.openedAt]: when(r.openedAt),
         [CAMPAIGN_COL.clicks]: r.clicks,
         [CAMPAIGN_COL.boughtAt]: when(r.boughtAt),
-      })),
-    },
-    ...details,
-  ];
+      },
+    })),
+    sheets,
+  );
+}
+
+export function buildInactiveSheets(
+  inactive: InactiveSubscriber[],
+  sheets: ExportSheet[],
+): ExportSheet[] {
+  return buildListSheets(
+    "Не отварят",
+    Object.values(INACTIVE_COL),
+    inactive.map((r) => ({
+      email: r.email,
+      name: r.name,
+      extra: {
+        [INACTIVE_COL.sentCount]: r.sent_count,
+        [INACTIVE_COL.lastSentAt]: when(r.last_sent_at),
+        [INACTIVE_COL.lastOpenedAt]: r.last_opened_at ? when(r.last_opened_at) : "Никога",
+      },
+    })),
+    sheets,
+  );
+}
+
+/** Loads everything about the people behind these addresses. */
+async function loadSheetsByEmail(
+  emails: string[],
+  onProgress?: (done: number) => void,
+): Promise<ExportSheet[]> {
+  const { context } = await post<{ context: ExportContext }>({ part: "context" });
+  const subscribers: Subscriber[] = [];
+  for (const batch of chunkArray(emails, EXPORT_BATCH)) {
+    const res = await post<{ subscribers: Subscriber[] }>({ part: "contacts", emails: batch });
+    subscribers.push(...res.subscribers);
+  }
+  return loadSubscriberSheets(subscribers, context, onProgress);
+}
+
+function saveWorkbook(sheets: ExportSheet[], name: string) {
+  XLSX.writeFile(
+    buildSubscriberWorkbook(sheets),
+    `${name}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+  );
 }
 
 /** Downloads one campaign's recipients with everything we keep about them. */
@@ -348,25 +407,24 @@ export async function exportCampaignRecipients(
   recipients: CampaignRecipientRow[],
   onProgress?: (done: number) => void,
 ) {
-  const { context } = await post<{ context: ExportContext }>({ part: "context" });
-  const subscribers: Subscriber[] = [];
-  for (const emails of chunkArray(recipients.map((r) => r.email), EXPORT_BATCH)) {
-    const batch = await post<{ subscribers: Subscriber[] }>({ part: "contacts", emails });
-    subscribers.push(...batch.subscribers);
-  }
-  const sheets = buildCampaignSheets(
-    subject,
-    recipients,
-    await loadSubscriberSheets(subscribers, context, onProgress),
-  );
+  const sheets = await loadSheetsByEmail(recipients.map((r) => r.email), onProgress);
   const slug = subject
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
-  XLSX.writeFile(
-    buildSubscriberWorkbook(sheets),
-    `poluchateli-${slug || "kampania"}-${new Date().toISOString().slice(0, 10)}.xlsx`,
+  saveWorkbook(
+    buildCampaignSheets(subject, recipients, sheets),
+    `poluchateli-${slug || "kampania"}`,
   );
+}
+
+/** Downloads people who open nothing, with everything we keep about them. */
+export async function exportInactiveSubscribers(
+  inactive: InactiveSubscriber[],
+  onProgress?: (done: number) => void,
+) {
+  const sheets = await loadSheetsByEmail(inactive.map((r) => r.email), onProgress);
+  saveWorkbook(buildInactiveSheets(inactive, sheets), "ne-otvaryat");
 }
 
 /** Loads everything about these people and downloads it. Throws rather than save a partial file. */

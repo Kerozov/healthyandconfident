@@ -2183,15 +2183,20 @@ function inactiveSince(months: number): Date {
   return since;
 }
 
-async function loadInactiveSubscribers(months: number): Promise<InactiveSubscriber[]> {
+async function loadInactiveSubscribers(
+  months: number,
+  { strict = false }: { strict?: boolean } = {},
+): Promise<InactiveSubscriber[]> {
   const supabase = getAdminClient();
   const since = inactiveSince(months).toISOString();
   // An rpc result is capped at 1000 rows like any other read — page it.
-  return fetchAllRows<InactiveSubscriber>((from, to) =>
-    supabase
-      .rpc("inactive_subscribers", { p_since: since })
-      .order("email", { ascending: true })
-      .range(from, to),
+  return fetchAllRows<InactiveSubscriber>(
+    (from, to) =>
+      supabase
+        .rpc("inactive_subscribers", { p_since: since })
+        .order("email", { ascending: true })
+        .range(from, to),
+    { strict },
   );
 }
 
@@ -2205,7 +2210,7 @@ export async function getInactiveSubscribers(
   const guard = await guardAction("subscribers");
   if (!guard.ok) return { ok: false, message: guard.message ?? "Няма достъп." };
   try {
-    return { ok: true, rows: await loadInactiveSubscribers(months) };
+    return { ok: true, rows: await loadInactiveSubscribers(months, { strict: true }) };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : "Грешка при зареждане." };
   }

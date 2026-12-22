@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
 import {
   buildCampaignSheets,
+  buildInactiveSheets,
   buildSubscriberCsv,
   buildSubscriberSheets,
   buildSubscriberWorkbook,
@@ -124,5 +125,14 @@ for (const column of Object.values(CAMPAIGN_COL)) {
   const i = campaignSheet.columns.findIndex((c) => c.header === column);
   assert.equal(campaignChoices[i]?.target?.kind, "ignore", column);
 }
+
+const [quiet] = buildInactiveSheets(
+  [{ id: "1", email: "a@example.com", name: null, locale: "bg", tags: [], created_at: at, sent_count: 7, last_sent_at: at, last_opened_at: null }],
+  sheets,
+);
+assert.equal(quiet.rows[0].phone, "+359888123456");
+assert.equal(quiet.rows[0]["Имейли за периода"], 7);
+assert.equal(quiet.rows[0]["Последно отваряне на"], "Никога");
+assert.equal(new Set(quiet.header).size, quiet.header.length);
 
 console.log("subscriber export: ok");

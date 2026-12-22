@@ -60,6 +60,13 @@ export const CAMPAIGN_EXPORT_COLUMNS = {
   boughtAt: "Купил до 7 дни на",
 } as const;
 
+/** The same for the export of people who do not open their emails. */
+export const INACTIVE_EXPORT_COLUMNS = {
+  sentCount: "Имейли за периода",
+  lastSentAt: "Последен имейл на",
+  lastOpenedAt: "Последно отваряне на",
+} as const;
+
 /** Segment group that new segments from a MailerLite `Groups` column land in. */
 export const MAILERLITE_SEGMENT_GROUP = "MailerLite";
 
@@ -328,6 +335,7 @@ const IGNORED_COLUMNS = new Set([
   "opted_in_ip",
   ...Object.values(SUBSCRIBER_EXPORT_COLUMNS).map(normalizeHeader),
   ...Object.values(CAMPAIGN_EXPORT_COLUMNS).map(normalizeHeader),
+  ...Object.values(INACTIVE_EXPORT_COLUMNS).map(normalizeHeader),
 ]);
 
 type MappedRow = {
