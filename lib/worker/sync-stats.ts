@@ -1,7 +1,11 @@
 import "server-only";
 
 import { fetchAllRows } from "@/lib/admin/stats-shared";
-import { syncDeliveries, type DeliverySyncResult } from "@/lib/automation/sync";
+import {
+  recentMailSince,
+  syncDeliveries,
+  type DeliverySyncResult,
+} from "@/lib/automation/sync";
 import { persistCampaignSync, persistSmsCampaignSync } from "@/lib/campaign/worker-sync";
 import { getAdminClient } from "@/lib/supabase/admin";
 import type { EmailCampaign, SmsCampaign } from "@/lib/supabase/types";
@@ -46,14 +50,20 @@ async function syncCampaignRows<T extends { id: string }>(
   };
 }
 
-async function syncEmailCampaigns(now: string, signal: AbortSignal) {
+async function syncEmailCampaigns(now: string, since: string, signal: AbortSignal) {
   const supabase = getAdminClient();
   const rows = await fetchAllRows<EmailCampaignRow>(async (from, to) => {
     const page = await supabase
       .from("email_campaigns")
       .select("id, worker_job_id, status, scheduled_at, recipients_count")
       .not("worker_job_id", "is", null)
-      .or(`status.in.(queued,sending,sent,partial),${dueScheduled(now)}`)
+      .or(
+        [
+          "status.in.(queued,sending)",
+          `and(status.in.(sent,partial),or(sent_at.gte.${since},and(sent_at.is.null,created_at.gte.${since}),last_synced_at.is.null))`,
+          dueScheduled(now),
+        ].join(","),
+      )
       .order("last_synced_at", { ascending: true, nullsFirst: true })
       .order("id")
       .range(from, to)
@@ -112,10 +122,11 @@ async function reportSync(name: string, sync: Promise<DeliverySyncResult>) {
 /** Refresh saved reports even when nobody opens the admin panel. */
 export async function syncNightlyWorkerStats() {
   const now = new Date().toISOString();
+  const since = recentMailSince(now);
   const signal = AbortSignal.timeout(240_000);
   const [automations, emailCampaigns, smsCampaigns] = await Promise.all([
-    reportSync("automations", syncDeliveries(null, { signal, timeBudgetMs: 225_000 })),
-    reportSync("email campaigns", syncEmailCampaigns(now, signal)),
+    reportSync("automations", syncDeliveries(null, { signal, sentSince: since, timeBudgetMs: 225_000 })),
+    reportSync("email campaigns", syncEmailCampaigns(now, since, signal)),
     reportSync("SMS campaigns", syncSmsCampaigns(now, signal)),
   ]);
   const ok = [automations, emailCampaigns, smsCampaigns].every(

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { AdminAccessError, requireAdmin } from "@/lib/admin/auth";
-import { syncDeliveries } from "@/lib/automation/sync";
+import { recentMailSince, syncDeliveries } from "@/lib/automation/sync";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -39,6 +39,9 @@ export async function POST(req: Request) {
   try {
     const result = await syncDeliveries(automationId ? [automationId] : null, {
       timeBudgetMs: 45_000,
+      // All of them at once is the screen asking on its own; one is a person
+      // looking at that report, however old it is.
+      ...(automationId ? {} : { sentSince: recentMailSince() }),
     });
     return NextResponse.json(
       { ok: true, ...result },

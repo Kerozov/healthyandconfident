@@ -116,6 +116,19 @@ const HOUR = 60 * MINUTE;
 const RECENT_SEND_MS = 7 * 24 * HOUR;
 const OLD_SEND_RECHECK_MS = 6 * HOUR;
 
+/** How far back the runs nobody asked for go: the nightly one and the screen's own. */
+export const RECENT_MAIL_DAYS = 30;
+
+/**
+ * The start of that window. Opens come in the first days; asking about all mail
+ * ever sent, every night, grows with each campaign and helped take the worker's
+ * database over its traffic limit. Older reports keep their numbers, and the
+ * "Обнови" button still reaches them.
+ */
+export function recentMailSince(now: string | number = Date.now()): string {
+  return new Date(new Date(now).getTime() - RECENT_MAIL_DAYS * 24 * HOUR).toISOString();
+}
+
 export type DeliverySyncOptions = {
   /** Stop starting new worker calls after this long; the rest wait for the next run. */
   timeBudgetMs?: number;
@@ -127,6 +140,12 @@ export type DeliverySyncOptions = {
    * checked in the last half minute are still skipped so a double click is free.
    */
   force?: boolean;
+  /**
+   * Leave alone what was sent before this moment (ISO) and already checked once.
+   * For the runs nobody asked for (`recentMailSince`): without it every email
+   * nobody opened is asked about every night, for good.
+   */
+  sentSince?: string;
 };
 
 export type DeliverySyncResult = {
@@ -169,7 +188,7 @@ function needsWorkerSync(row: SyncCandidate, now: number, force: boolean): boole
 
 async function loadSyncCandidates(
   automationIds: string[] | null,
-  signal?: AbortSignal,
+  { signal, sentSince }: Pick<DeliverySyncOptions, "signal" | "sentSince">,
 ): Promise<SyncCandidate[]> {
   const supabase = getAdminClient();
   // Paged with a unique sort key — one response stops at 1000 rows, which left
@@ -183,6 +202,11 @@ async function loadSyncCandidates(
         .in("status", ["sent", "scheduled", "failed"])
         .is("opened_at", null);
       if (automationIds) query = query.in("automation_id", automationIds);
+      if (sentSince) {
+        query = query.or(
+          `sent_at.gte.${sentSince},status.eq.scheduled,last_synced_at.is.null`,
+        );
+      }
       if (signal) query.abortSignal(signal);
       const page = await query.order("id", { ascending: true }).range(from, to);
       if (page.error) throw new Error(page.error.message);
@@ -223,7 +247,7 @@ export async function syncDeliveries(
   const candidates: SyncCandidate[] = [];
   // `.in()` goes into the URL — chunk it so a long automation list still fits.
   for (const batch of ids ? chunkArray(ids, 100) : [null]) {
-    candidates.push(...(await loadSyncCandidates(batch, signal)));
+    candidates.push(...(await loadSyncCandidates(batch, options)));
   }
 
   const now = Date.now();
