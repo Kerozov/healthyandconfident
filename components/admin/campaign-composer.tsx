@@ -855,7 +855,7 @@ function PreheaderField({
         placeholder="Едно изречение, което кара да отвориш имейла"
       />
       <p className="mt-1.5 text-xs leading-relaxed text-ink-soft">
-        Вижда се до темата във входящата поща. Най-добре 40–90 знака. Ако е празно, пощата
+        Вижда се до темата във входящата поща. Най-добре 40-90 знака. Ако е празно, пощата
         показва горния текст на имейла - един и същ на всяка кампания.
       </p>
       <div className="mt-2 flex min-w-0 items-center gap-2 rounded-lg border border-ink/10 bg-white px-3 py-2 text-sm">
@@ -863,7 +863,7 @@ function PreheaderField({
         <span className="min-w-0 truncate">
           <span className="font-semibold text-ink">{subject.trim() || "Тема"}</span>
           <span className="text-ink-soft">
-            {" – "}
+            {" - "}
             {value.trim() || <em>горният текст на имейла…</em>}
           </span>
         </span>

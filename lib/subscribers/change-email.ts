@@ -150,7 +150,7 @@ async function requeueSteps(
     if (outcome === "sent" || outcome === "scheduled" || outcome === "already") {
       queued += 1;
     } else if (outcome === "failed") {
-      warnings?.push(`„${automation.name}“ не се пренасрочи — опитай пак от автоматизацията.`);
+      warnings?.push(`„${automation.name}“ не се пренасрочи - опитай пак от автоматизацията.`);
     } else {
       warnings?.push(`„${automation.name}“ беше пропусната за новия имейл.`);
     }

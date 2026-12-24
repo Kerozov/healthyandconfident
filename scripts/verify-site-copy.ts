@@ -12,6 +12,9 @@ async function scan(directory: string) {
     const filename = path.join(directory, entry.name);
     if (entry.isDirectory()) { await scan(filename); continue; }
     if (!/\.(tsx?|jsx?)$/.test(filename)) continue;
+    // Built from code comments (the MCP catalog): those are implementation
+    // here too, and a hand fix would only make the generator's check fail.
+    if (/\.generated\.tsx?$/.test(filename)) continue;
     const source = await readFile(filename, "utf8");
     const tree = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
     const edits: { start: number; end: number; text: string }[] = [];

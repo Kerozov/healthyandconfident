@@ -75,7 +75,7 @@ export const MCP_CATALOG = {
       email_stats: a("emailStats", "getEmailStats", "Статистика на имейлите за период."),
       payment_stats: a("paymentStats", "getPaymentStats", "Плащания и поръчки за период."),
       visit_stats: a("visitStats", "getVisitStats", "Посещения на сайта за период."),
-      recent_changes: a("audit", "listRecentAdminAudit", "Последните промени в админа — кой, какво, кога."),
+      recent_changes: a("audit", "listRecentAdminAudit", "Последните промени в админа - кой, какво, кога."),
     },
   },
   subscribers: {

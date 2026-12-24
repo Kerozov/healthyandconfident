@@ -247,7 +247,7 @@ function EmailBodyButtons({ html }: { html: string }) {
           )}
           {links.length > shown.length && (
             <p className="mt-1.5 text-xs text-ink-soft/70">
-              и още {links.length - shown.length} — виж целия имейл.
+              и още {links.length - shown.length} - виж целия имейл.
             </p>
           )}
         </div>
@@ -490,7 +490,7 @@ export function CampaignsTable({
         {waiting || notSent ? (
           <p className="mt-4 border-t border-ink/10 pt-4 text-sm text-ink-soft">
             {notSent ? (
-              "Отменена преди да тръгне — никой не я е получил."
+              "Отменена преди да тръгне - никой не я е получил."
             ) : c.scheduled_at ? (
               <>
                 Тръгва на{" "}

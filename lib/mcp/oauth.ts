@@ -42,7 +42,7 @@ export async function registerClient(input: {
 }): Promise<{ ok: true; client: McpClient } | { ok: false; error: string }> {
   const uris = Array.isArray(input.redirectUris) ? input.redirectUris : [];
   if (!uris.length || uris.length > 5 || !uris.every(isAllowedRedirectUri)) {
-    return { ok: false, error: "redirect_uris must be 1–5 https URLs" };
+    return { ok: false, error: "redirect_uris must be 1-5 https URLs" };
   }
   const name = typeof input.name === "string" ? input.name.trim().slice(0, 80) : "";
   const client: McpClient = { id: newClientId(), name, redirectUris: uris as string[] };
@@ -103,7 +103,7 @@ function challengeEmailHtml(code: string, clientName: string, redirectHost: stri
 <p style="font-size:15px">Някой поиска да свърже <b>${escapeHtml(clientName || "Claude")}</b> (${escapeHtml(redirectHost)}) с целия админ на сайта: имейли, СМС, абонати, форми, статии и настройки.</p>
 <p style="font-size:34px;letter-spacing:8px;font-weight:bold;margin:24px 0">${code}</p>
 <p style="font-size:14px">Кодът важи 10 минути. Въведи го само на страницата, която ти сам отвори от Claude.</p>
-<p style="color:#5a7a5a;font-size:12px">Ако не си го поискал ти, не прави нищо — без кода връзката не става.</p>
+<p style="color:#5a7a5a;font-size:12px">Ако не си го поискал ти, не прави нищо - без кода връзката не става.</p>
 </div></body></html>`;
 }
 

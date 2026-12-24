@@ -3603,7 +3603,7 @@ export async function syncAllEmailCampaigns(): Promise<ActionResult> {
   return {
     ok: true,
     message: failed
-      ? `Обновени ${rows.length - failed} кампании, ${failed} не отговориха — опитай пак.`
+      ? `Обновени ${rows.length - failed} кампании, ${failed} не отговориха - опитай пак.`
       : `Обновени ${rows.length} кампании.`,
   };
 }

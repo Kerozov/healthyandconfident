@@ -49,5 +49,5 @@ export const protectedResourceMetadata = (origin: string) => ({
   authorization_servers: [origin],
   bearer_methods_supported: ["header"],
   scopes_supported: ["admin"],
-  resource_name: "Healthy & Confident — админ",
+  resource_name: "Healthy & Confident - админ",
 });
