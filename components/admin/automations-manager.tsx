@@ -653,9 +653,13 @@ export function AutomationsManager({
     setSaved(false);
   }
 
-  /** New step chained after `parent` — copies trigger, audience, product filter. */
-  function openNewAfter(parent: AutomationRow) {
-    setViewTab("flow");
+  /**
+   * New step chained after `parent` — copies trigger, audience, product filter.
+   * From the list the view stays the list: the editor covers the screen either
+   * way, and whoever works from the list expects to land back on it.
+   */
+  function openNewAfter(parent: AutomationRow, stayInList = false) {
+    if (!stayInList) setViewTab("flow");
     setEditingId("new");
     setContentLocale("bg");
     setForm({
@@ -2163,7 +2167,19 @@ export function AutomationsManager({
                     </p>
                   )}
                 </div>
-                <div className="flex gap-1">
+                <div className="flex flex-wrap items-center gap-1">
+                  {/* The flow tab has this under every step; without it here,
+                      someone who works from the list finds no way to add one. */}
+                  <button
+                    type="button"
+                    onClick={() => openNewAfter(a, true)}
+                    disabled={pending}
+                    title="Нова стъпка след тази, със същия тригър и аудитория. Създава се изключена."
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-dashed border-forest-400/50 px-2.5 text-xs font-semibold text-forest-700 hover:border-forest-500 hover:bg-forest-50 disabled:opacity-40"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Следваща стъпка
+                  </button>
                   <button
                     type="button"
                     onClick={() => syncOne(a.id)}
